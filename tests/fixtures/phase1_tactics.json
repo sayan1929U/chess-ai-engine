@@ -1,0 +1,14 @@
+﻿{
+  "puzzles": [
+    {"name": "back_rank_mate_in_1", "fen": "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1", "depth": 2, "mate_in_plies": 1},
+    {"name": "scholars_mate_in_1", "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "depth": 2, "mate_in_plies": 1},
+    {"name": "fools_mate_for_black", "fen": "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2", "depth": 2, "mate_in_plies": 1},
+    {"name": "smothered_mate_in_1", "fen": "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", "depth": 2, "mate_in_plies": 1},
+    {"name": "rook_ladder_mate_in_2", "fen": "7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", "depth": 3, "mate_in_plies": 3},
+    {"name": "legal_mate_in_2", "fen": "r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1", "depth": 3, "mate_in_plies": 3},
+    {"name": "king_rook_mate_in_3_a", "fen": "8/8/8/k7/3K4/8/8/3R4 w - - 0 1", "depth": 5, "mate_in_plies": 5},
+    {"name": "king_rook_mate_in_3_b", "fen": "1k6/8/8/1K6/1R6/8/8/8 w - - 0 1", "depth": 5, "mate_in_plies": 5},
+    {"name": "hanging_queen", "fen": "rnb1kbnr/pppp1ppp/8/4p3/4P2q/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "depth": 2, "moves": ["f3h4"]},
+    {"name": "free_rook", "fen": "4k3/8/8/8/8/8/r7/R3K3 w - - 0 1", "depth": 2, "moves": ["a1a2"]}
+  ]
+}
