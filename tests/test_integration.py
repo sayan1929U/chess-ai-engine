@@ -1,4 +1,4 @@
-﻿"""Full games against a random mover (Phase 1, Step 7)."""
+"""Full games against a random mover (Phase 1, Step 7)."""
 
 import random
 

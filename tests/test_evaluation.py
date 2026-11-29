@@ -1,4 +1,4 @@
-﻿"""Material evaluation (Phase 1)."""
+"""Material evaluation (Phase 1)."""
 
 import chess
 

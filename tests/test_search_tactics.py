@@ -1,4 +1,4 @@
-﻿"""Tactics the engine must see (Phase 1, Step 7). Puzzles live in fixtures/phase1_tactics.json."""
+"""Tactics the engine must see (Phase 1, Step 7). Puzzles live in fixtures/phase1_tactics.json."""
 
 import json
 from pathlib import Path

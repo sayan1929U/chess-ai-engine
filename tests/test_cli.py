@@ -1,4 +1,4 @@
-﻿"""Command-line interface (Phase 1, Step 6)."""
+"""Command-line interface (Phase 1, Step 6)."""
 
 import sys
 

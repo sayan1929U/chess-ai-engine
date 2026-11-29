@@ -1,4 +1,4 @@
-﻿"""Terminal play: human vs engine.
+"""Terminal play: human vs engine.
 
 Phase 1. See docs/notes/phase1.md.
 

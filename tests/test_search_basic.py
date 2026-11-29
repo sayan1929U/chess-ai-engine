@@ -1,4 +1,4 @@
-﻿"""Minimax and Alpha-Beta must agree, and Alpha-Beta must be cheaper (Phase 1)."""
+"""Minimax and Alpha-Beta must agree, and Alpha-Beta must be cheaper (Phase 1)."""
 
 import chess
 import pytest

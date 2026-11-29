@@ -1,6 +1,6 @@
 """Shared data types: search configuration, search result, score constants.
 
-Phase 1. See docs/notes/phase1.md.
+Phase 1 (extended in Phase 2). See docs/notes/phase1.md.
 """
 
 from __future__ import annotations
@@ -39,7 +39,14 @@ class SearchResult:
     nodes: int
     time: float
     pv: list[chess.Move] = field(default_factory=list)
+    cutoffs: int = 0  # nodes where alpha-beta stopped early
+    first_move_cutoffs: int = 0  # ... and the FIRST move tried was good enough
 
     @property
     def nps(self) -> float:
         return self.nodes / self.time if self.time > 0 else 0.0
+
+    @property
+    def first_move_cutoff_rate(self) -> float:
+        """Move-ordering quality: share of cutoffs caused by the first move tried."""
+        return self.first_move_cutoffs / self.cutoffs if self.cutoffs else 0.0

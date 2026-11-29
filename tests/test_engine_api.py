@@ -1,4 +1,4 @@
-﻿"""Engine facade (Phase 1, Step 5)."""
+"""Engine facade (Phase 1, Step 5)."""
 
 import chess
 import pytest

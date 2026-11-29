@@ -1,4 +1,4 @@
-﻿"""Material-only evaluation in centipawns.
+"""Material-only evaluation in centipawns.
 
 Phase 1. See docs/notes/phase1.md.
 

@@ -1,4 +1,4 @@
-﻿"""Tactical solve-rate benchmark (Step 7): how many puzzles does the engine solve?
+"""Tactical solve-rate benchmark (Step 7): how many puzzles does the engine solve?
 
 Usage:
     python experiments/benchmarks/run_tactics.py

@@ -1,4 +1,4 @@
-﻿"""Micro-benchmarks for the Phase 1 building blocks (Steps 1-3).
+"""Micro-benchmarks for the Phase 1 building blocks (Steps 1-3).
 
 Usage:
     python experiments/benchmarks/bench_components.py

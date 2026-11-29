@@ -1,4 +1,4 @@
-﻿"""Plain Minimax: the baseline every optimisation is compared against.
+"""Plain Minimax: the baseline every optimisation is compared against.
 
 Phase 1. See docs/notes/phase1.md.
 

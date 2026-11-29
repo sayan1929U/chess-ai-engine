@@ -1,4 +1,4 @@
-﻿"""Playing-strength benchmark (Step 6): the engine plays full games against a random mover.
+"""Playing-strength benchmark (Step 6): the engine plays full games against a random mover.
 
 Usage:
     python experiments/benchmarks/run_vs_random.py                       # depth 3, 10 games

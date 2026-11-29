@@ -1,4 +1,4 @@
-﻿"""Fixed-depth benchmark: nodes, speed and agreement between searchers.
+"""Fixed-depth benchmark: nodes, speed and agreement between searchers.
 
 Works before AND after each step: a searcher that is not written yet is skipped, so the
 same command gives you the "before" baseline and the "after" comparison.

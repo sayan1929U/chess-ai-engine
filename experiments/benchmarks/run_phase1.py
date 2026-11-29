@@ -1,4 +1,4 @@
-﻿"""Phase 1 report: run every test and every benchmark gate, print one PASS/FAIL summary.
+"""Phase 1 report: run every test and every benchmark gate, print one PASS/FAIL summary.
 
 Usage:
     python experiments/benchmarks/run_phase1.py            # about 1 minute

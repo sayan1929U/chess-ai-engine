@@ -1,4 +1,4 @@
-﻿"""Game-end rules shared by every searcher, so Minimax and Alpha-Beta agree exactly.
+"""Game-end rules shared by every searcher, so Minimax and Alpha-Beta agree exactly.
 
 Phase 1. See docs/notes/phase1.md.
 

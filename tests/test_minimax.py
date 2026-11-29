@@ -1,4 +1,4 @@
-﻿"""Plain Minimax (Phase 1)."""
+"""Plain Minimax (Phase 1)."""
 
 import chess
 import pytest

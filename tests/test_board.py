@@ -1,4 +1,4 @@
-﻿"""Game-end handling inside the searchers (Phase 1, Step 7)."""
+"""Game-end handling inside the searchers (Phase 1, Step 7)."""
 
 import chess
 import pytest

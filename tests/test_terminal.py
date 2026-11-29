@@ -1,4 +1,4 @@
-﻿"""Game-end helpers (Phase 1)."""
+"""Game-end helpers (Phase 1)."""
 
 import chess
 

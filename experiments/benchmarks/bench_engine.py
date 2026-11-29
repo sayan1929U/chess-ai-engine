@@ -1,4 +1,4 @@
-﻿"""Engine facade benchmark (Step 5): same answers as the raw searcher, tiny overhead.
+"""Engine facade benchmark (Step 5): same answers as the raw searcher, tiny overhead.
 
 Usage:
     python experiments/benchmarks/bench_engine.py
