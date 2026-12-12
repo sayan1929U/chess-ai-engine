@@ -1,9 +1,10 @@
-﻿"""Measure depth reached in a time budget and nodes/sec per phase, and fill the README table.
+"""Measure depth reached in a time budget and nodes/sec per phase, and fill the README table.
 
 For each configuration the engine searches the benchmark positions with a time limit
-(default 5 s) using iterative deepening. Phase 1 = plain Alpha-Beta; Phase 2 = move ordering
-+ killers/history. Depth and speed depend on your machine, so run this on the machine you
-want the README to describe.
+(default 5 s) using iterative deepening. Phase 1 = plain Alpha-Beta; Phase 2 = every Phase 2
+feature (ordering, killers/history, TT, quiescence, PST); Phase 3 = Phase 2 + PVS, null-move,
+LMR. Depth and speed depend on your machine, so run this on the machine you want the README
+to describe.
 
 Usage:
     python experiments/benchmarks/run_summary.py                    # measure and print
@@ -22,8 +23,12 @@ from pathlib import Path
 
 import chess
 
+from chess_ai.evaluation.base import Evaluator
 from chess_ai.evaluation.material import MaterialEvaluator
+from chess_ai.evaluation.pst import PSTEvaluator
+from chess_ai.search.advanced import advanced_search
 from chess_ai.search.iterative import iterative_deepening
+from chess_ai.search.table import TranspositionTable
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
@@ -48,20 +53,33 @@ class Row:
         return round(self.nodes / self.seconds)
 
 
-def measure(label: str, notes: str, fens: list[str], seconds: float, smart: bool) -> Row:
-    ev = MaterialEvaluator()
+def measure(
+    label: str, notes: str, fens: list[str], seconds: float, full: bool, pruning: bool = False
+) -> Row:
+    """full=False: plain Alpha-Beta + material. full=True: every Phase 2 feature + PST.
+    pruning=True adds the Phase 3 features (PVS, null-move, LMR)."""
+    evaluator: Evaluator = PSTEvaluator() if full else MaterialEvaluator()
     depths: list[int] = []
     nodes = 0
     elapsed = 0.0
     for fen in fens:
-        r = iterative_deepening(
-            chess.Board(fen),
-            40,
-            ev,
-            order=smart,
-            time_limit=seconds,
-            use_heuristics=smart,
-        )
+        if full:
+            r = advanced_search(
+                chess.Board(fen),
+                40,
+                evaluator,
+                use_heuristics=True,
+                tt=TranspositionTable(64),
+                quiescence=True,
+                pvs=pruning,
+                null_move=pruning,
+                lmr=pruning,
+                time_limit=seconds,
+            )
+        else:
+            r = iterative_deepening(
+                chess.Board(fen), 40, evaluator, order=False, time_limit=seconds
+            )
         depths.append(r.depth)
         nodes += r.nodes
         elapsed += r.time
@@ -126,11 +144,58 @@ The gain is statistical, not guaranteed per position, and it grows with depth: a
 Speed (microseconds per call): full key 19.6, python-chess full key 12.1, incremental
 update 2.2 (about 9x faster than recomputing).
 
+### Phase 2, Step 5: transposition table (iterative deepening, depth 5, same score everywhere)
+
+| Position | Neither | TT only | Killers/history only | Both |
+|----------|---------|---------|----------------------|------|
+| start | 23,181 | 17,172 | 17,806 | 16,046 |
+| kiwipete | 83,881 | 64,869 | 83,781 | 64,769 |
+| position3_endgame | 5,366 | 5,079 | 6,713 | 5,188 |
+| position5 | 60,939 | 37,882 | 30,530 | 37,858 |
+| **Total** | **173,367** | **125,002** | **138,830** | **123,861** |
+
+The table alone saves 1.39x. It overlaps with killers/history (both improve move ordering), so
+the two together are not much better than either alone. The gain grows with depth and in endgames
+where many move orders reach the same position: position3_endgame at depth 7 drops from 70,638 to
+37,783 nodes (1.87x).
+
+### Phase 2, Step 6: quiescence search
+
+Fixes the horizon effect: at depth 1 a plain search plays Qxd5 (winning a pawn, losing the
+queen to the recapture); with quiescence it avoids it. All tactics puzzles are still solved.
+It buys correctness at the leaves and costs nodes (depth 3): start 1.0x, kiwipete 5.2x,
+position3_endgame 1.5x, position5 1.2x.
+
+### Phase 2, Step 7: piece-square tables
+
+Same search for both sides, only the evaluation differs: PST vs material-only over 8 seeded
+games (colours alternating, depth 2) finished +5 =2 -1, a 75% score. Small sample, but the
+direction is the point: knowing where pieces stand beats counting them.
+
+### Phase 3: PVS, null-move pruning, late move reductions
+
+Added to the Phase 2 search (PST, ordering, killers/history, TT, quiescence), depth 5, nodes:
+
+| Position | Phase 2 | +PVS | +null | +LMR | All three | Reduction |
+|----------|---------|------|-------|------|-----------|-----------|
+| start | 11,727 | 10,878 | 9,266 | 5,017 | 3,762 | 3.12x |
+| kiwipete | 151,718 | 128,858 | 142,533 | 97,722 | 85,709 | 1.77x |
+| position3_endgame | 6,565 | 5,847 | 4,077 | 3,775 | 2,456 | 2.67x |
+| position5 | 32,498 | 31,608 | 24,318 | 17,263 | 15,316 | 2.12x |
+| **total** | 202,508 | 177,191 | 180,194 | 123,777 | 107,243 | **1.89x** |
+
+PVS returns exactly the same score as plain Alpha-Beta; null-move and LMR are approximations,
+so the best move was compared instead (it matched in 4 of 4 positions, and all 9 tactics puzzles
+are solved). The gain grows with depth (about 2.6x at depth 6). LMR can miss a mate at a fixed
+depth, so mate puzzles need one extra ply, which iterative deepening supplies. The engine also
+has an opening book (22 lines, 144 positions, plus a Polyglot .bin reader) and speaks UCI, so
+it can be loaded into a chess GUI.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 """
 
-TAIL_ROWS = ["Phase 3", "Phase 4", "Phase 5", "Phase 6"]
+TAIL_ROWS = ["Phase 4", "Phase 5", "Phase 6"]
 
 
 def table(rows: list[Row], seconds: float) -> str:
@@ -149,8 +214,9 @@ def table(rows: list[Row], seconds: float) -> str:
 
 
 STATUS = (
-    "**Status: Phase 1 complete, Phase 2 in progress** (move ordering, iterative deepening, "
-    "killers/history and Zobrist hashing done; transposition table next)."
+    "**Status: Phase 3 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
+    "Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, "
+    "null-move pruning, late move reductions, opening book, UCI). Phase 4 next."
 )
 
 
@@ -180,18 +246,26 @@ def main() -> None:
     if not fens:
         sys.exit("no positions selected")
 
-    total = 2 * len(fens) * args.seconds
+    total = 3 * len(fens) * args.seconds
     print(
-        f"Measuring {len(fens)} positions x 2 configurations x {args.seconds:g} s = ~{total:.0f} s"
+        f"Measuring {len(fens)} positions x 3 configurations x {args.seconds:g} s = ~{total:.0f} s"
     )
     rows = [
-        measure("Phase 1", "Alpha-Beta, material eval", fens, args.seconds, smart=False),
+        measure("Phase 1", "Alpha-Beta, material eval", fens, args.seconds, full=False),
         measure(
-            "Phase 2 (steps 1-4)",
-            "ordering, iterative deepening, killers/history",
+            "Phase 2",
+            "ordering, iterative deepening, killers/history, TT, quiescence, PST",
             fens,
             args.seconds,
-            smart=True,
+            full=True,
+        ),
+        measure(
+            "Phase 3",
+            "Phase 2 + PVS, null-move pruning, LMR",
+            fens,
+            args.seconds,
+            full=True,
+            pruning=True,
         ),
     ]
     print()

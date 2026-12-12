@@ -19,7 +19,7 @@ A research-grade chess engine built phase by phase: **adversarial search, search
 | 8 | Testing and Elo | cutechess-cli, SPRT, Elo with confidence intervals |
 | 9 | Product and Research | GUI, dashboard, Lichess bot, technical report |
 
-Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 1 complete, Phase 2 in progress** (move ordering, iterative deepening, killers/history and Zobrist hashing done; transposition table next).
+Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 3 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI). Phase 4 next.
 
 ## Quick Start
 
@@ -146,15 +146,62 @@ The gain is statistical, not guaranteed per position, and it grows with depth: a
 Speed (microseconds per call): full key 19.6, python-chess full key 12.1, incremental
 update 2.2 (about 9x faster than recomputing).
 
+### Phase 2, Step 5: transposition table (iterative deepening, depth 5, same score everywhere)
+
+| Position | Neither | TT only | Killers/history only | Both |
+|----------|---------|---------|----------------------|------|
+| start | 23,181 | 17,172 | 17,806 | 16,046 |
+| kiwipete | 83,881 | 64,869 | 83,781 | 64,769 |
+| position3_endgame | 5,366 | 5,079 | 6,713 | 5,188 |
+| position5 | 60,939 | 37,882 | 30,530 | 37,858 |
+| **Total** | **173,367** | **125,002** | **138,830** | **123,861** |
+
+The table alone saves 1.39x. It overlaps with killers/history (both improve move ordering), so
+the two together are not much better than either alone. The gain grows with depth and in endgames
+where many move orders reach the same position: position3_endgame at depth 7 drops from 70,638 to
+37,783 nodes (1.87x).
+
+### Phase 2, Step 6: quiescence search
+
+Fixes the horizon effect: at depth 1 a plain search plays Qxd5 (winning a pawn, losing the
+queen to the recapture); with quiescence it avoids it. All tactics puzzles are still solved.
+It buys correctness at the leaves and costs nodes (depth 3): start 1.0x, kiwipete 5.2x,
+position3_endgame 1.5x, position5 1.2x.
+
+### Phase 2, Step 7: piece-square tables
+
+Same search for both sides, only the evaluation differs: PST vs material-only over 8 seeded
+games (colours alternating, depth 2) finished +5 =2 -1, a 75% score. Small sample, but the
+direction is the point: knowing where pieces stand beats counting them.
+
+### Phase 3: PVS, null-move pruning, late move reductions
+
+Added to the Phase 2 search (PST, ordering, killers/history, TT, quiescence), depth 5, nodes:
+
+| Position | Phase 2 | +PVS | +null | +LMR | All three | Reduction |
+|----------|---------|------|-------|------|-----------|-----------|
+| start | 11,727 | 10,878 | 9,266 | 5,017 | 3,762 | 3.12x |
+| kiwipete | 151,718 | 128,858 | 142,533 | 97,722 | 85,709 | 1.77x |
+| position3_endgame | 6,565 | 5,847 | 4,077 | 3,775 | 2,456 | 2.67x |
+| position5 | 32,498 | 31,608 | 24,318 | 17,263 | 15,316 | 2.12x |
+| **total** | 202,508 | 177,191 | 180,194 | 123,777 | 107,243 | **1.89x** |
+
+PVS returns exactly the same score as plain Alpha-Beta; null-move and LMR are approximations,
+so the best move was compared instead (it matched in 4 of 4 positions, and all 9 tactics puzzles
+are solved). The gain grows with depth (about 2.6x at depth 6). LMR can miss a mate at a fixed
+depth, so mate puzzles need one extra ply, which iterative deepening supplies. The engine also
+has an opening book (22 lines, 144 positions, plus a Polyglot .bin reader) and speaks UCI, so
+it can be loaded into a chess GUI.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 Mean depth reached in 5 s per move over the benchmark positions (range in brackets), and nodes per second.
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,646 | not measured yet (Phase 8) | Alpha-Beta, material eval |
-| Phase 2 (steps 1-4) | 5.8 (5-7) | 12,465 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history |
-| Phase 3 | | | | |
+| Phase 1 | 4.8 (4-6) | 20,641 | not measured yet (Phase 8) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,846 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.5 (5-11) | 12,896 | not measured yet (Phase 8) | Phase 2 + PVS, null-move pruning, LMR |
 | Phase 4 | | | | |
 | Phase 5 | | | | |
 | Phase 6 | | | | |

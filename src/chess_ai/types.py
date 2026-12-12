@@ -1,7 +1,4 @@
-"""Shared data types: search configuration, search result, score constants.
-
-Phase 1 (extended in Phase 2). See docs/notes/phase1.md.
-"""
+"""Shared data types."""
 
 from __future__ import annotations
 
@@ -10,23 +7,25 @@ from dataclasses import dataclass, field
 import chess
 
 INF = 1_000_000
-MATE = 100_000  # mate score; "mate in n plies" is MATE - n, so faster mates score higher
-MATE_BOUND = MATE - 1_000  # any |score| above this is a forced mate
+MATE = 100_000
+MATE_BOUND = MATE - 1_000
 
 
 @dataclass
 class SearchConfig:
-    """Every optimisation has an on/off flag so ablations are one line."""
-
     max_depth: int = 4
-    time_limit: float | None = None  # seconds per move
-    evaluator: str = "material"  # material | pst | tapered | neural | nnue
-    search: str = "negamax"  # minimax | negamax | pvs | mcts
+    time_limit: float | None = None
+    evaluator: str = "material"
+    search: str = "negamax"
     use_tt: bool = False
     tt_size_mb: int = 64
     use_ordering: bool = False
-    use_heuristics: bool = False  # killer moves + history (needs use_ordering)
+    use_heuristics: bool = False
     use_quiescence: bool = False
+    use_pvs: bool = False  # principal variation search (null-window re-search)
+    use_null_move: bool = False  # null-move pruning
+    use_lmr: bool = False  # late move reductions
+    use_book: bool = False  # play opening-book moves
     use_iterative_deepening: bool = False
     threads: int = 1
     seed: int = 0
@@ -35,13 +34,13 @@ class SearchConfig:
 @dataclass
 class SearchResult:
     best_move: chess.Move | None
-    score: int  # centipawns, side-to-move perspective
+    score: int
     depth: int
     nodes: int
     time: float
     pv: list[chess.Move] = field(default_factory=list)
-    cutoffs: int = 0  # nodes where alpha-beta stopped early
-    first_move_cutoffs: int = 0  # ... and the FIRST move tried was good enough
+    cutoffs: int = 0
+    first_move_cutoffs: int = 0
 
     @property
     def nps(self) -> float:
@@ -49,5 +48,4 @@ class SearchResult:
 
     @property
     def first_move_cutoff_rate(self) -> float:
-        """Move-ordering quality: share of cutoffs caused by the first move tried."""
         return self.first_move_cutoffs / self.cutoffs if self.cutoffs else 0.0

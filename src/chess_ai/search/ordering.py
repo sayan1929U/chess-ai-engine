@@ -1,6 +1,6 @@
 """Move ordering: promotions, captures (MVV-LVA), killers, checks, history, quiet moves.
 
-Phase 2, Steps 1 and 3. See docs/notes/phase2.md.
+Phase 2, Steps 1, 3 and 6. See docs/notes/phase2.md.
 
 Alpha-Beta cuts off as soon as it finds a move that is "good enough". If the best move is
 tried FIRST at every node, the tree shrinks from about b^d to about b^(d/2) nodes. We cannot
@@ -29,7 +29,7 @@ RANK: dict[chess.PieceType, int] = {
     chess.KING: 6,
 }
 
-TT_BONUS = 1_000_000  # a move remembered from an earlier search goes first (used from Step 4)
+TT_BONUS = 1_000_000  # a move remembered from an earlier search goes first
 QUEEN_PROMOTION = 2_000
 UNDER_PROMOTION = 200
 CAPTURE_BASE = 1_000  # + 10 * victim rank - attacker rank
@@ -50,7 +50,6 @@ def move_score(
         return TT_BONUS
     score = 0
     if board.is_capture(move):
-        # En passant lands on an empty square, so the victim lookup returns None: a pawn.
         victim = board.piece_type_at(move.to_square) or chess.PAWN
         attacker = board.piece_type_at(move.from_square) or chess.PAWN
         score += CAPTURE_BASE + 10 * RANK[victim] - RANK[attacker]
@@ -77,3 +76,22 @@ def order_moves(
     moves = list(board.legal_moves)
     moves.sort(key=lambda m: move_score(board, m, tt_move, heuristics, ply), reverse=True)
     return moves
+
+
+def capture_moves(board: chess.Board) -> list[chess.Move]:
+    """Captures and promotions only, best-looking first (used by quiescence search)."""
+    scored: list[tuple[int, chess.Move]] = []
+    for move in board.legal_moves:
+        if board.is_capture(move):
+            victim = board.piece_type_at(move.to_square) or chess.PAWN
+            attacker = board.piece_type_at(move.from_square) or chess.PAWN
+            score = CAPTURE_BASE + 10 * RANK[victim] - RANK[attacker]
+        elif move.promotion:
+            score = 0
+        else:
+            continue
+        if move.promotion:
+            score += QUEEN_PROMOTION if move.promotion == chess.QUEEN else UNDER_PROMOTION
+        scored.append((score, move))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [move for _, move in scored]

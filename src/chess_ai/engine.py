@@ -1,6 +1,6 @@
 """Public Engine facade: config in, SearchResult out.
 
-Phase 1 (use_ordering and use_iterative_deepening added in Phase 2). See docs/notes/phase1.md.
+Phase 1 (Phase 2 flags added). See docs/notes/phase1.md.
 
 The CLI, UCI adapter, GUI, benchmarks and tests all go through this class, so adding
 a new searcher or evaluator in a later phase means adding one line to a registry here.
@@ -13,16 +13,21 @@ from functools import partial
 
 import chess
 
+from chess_ai.book.opening_book import OpeningBook, default_book
 from chess_ai.evaluation.base import Evaluator
 from chess_ai.evaluation.material import MaterialEvaluator
+from chess_ai.evaluation.pst import PSTEvaluator
+from chess_ai.search.advanced import advanced_search
 from chess_ai.search.heuristics import Heuristics
 from chess_ai.search.iterative import iterative_deepening
 from chess_ai.search.minimax import minimax
 from chess_ai.search.negamax import negamax
+from chess_ai.search.table import TranspositionTable
 from chess_ai.types import SearchConfig, SearchResult
 
 EVALUATORS: dict[str, Callable[[], Evaluator]] = {
     "material": MaterialEvaluator,
+    "pst": PSTEvaluator,
 }
 
 SEARCHERS: dict[str, Callable[[chess.Board, int, Evaluator], SearchResult]] = {
@@ -44,36 +49,75 @@ def _ordered_negamax(
 class Engine:
     def __init__(self, config: SearchConfig | None = None) -> None:
         self.config = config or SearchConfig()
-        if self.config.evaluator not in EVALUATORS:
+        cfg = self.config
+        if cfg.evaluator not in EVALUATORS:
             raise ValueError(
-                f"evaluator {self.config.evaluator!r} is not available yet; "
+                f"evaluator {cfg.evaluator!r} is not available yet; "
                 f"choose from {sorted(EVALUATORS)}"
             )
-        if self.config.search not in SEARCHERS:
+        if cfg.search not in SEARCHERS:
             raise ValueError(
-                f"search {self.config.search!r} is not available yet; "
-                f"choose from {sorted(SEARCHERS)}"
+                f"search {cfg.search!r} is not available yet; choose from {sorted(SEARCHERS)}"
             )
-        if self.config.use_ordering and self.config.search != "negamax":
-            raise ValueError("use_ordering needs search='negamax' (Minimax is the pure baseline)")
-        if self.config.use_heuristics and not self.config.use_ordering:
+        advanced = (
+            cfg.use_tt or cfg.use_quiescence or cfg.use_pvs or cfg.use_null_move or cfg.use_lmr
+        )
+        if (
+            cfg.use_ordering or cfg.use_iterative_deepening or advanced
+        ) and cfg.search != "negamax":
+            raise ValueError(
+                "ordering, iterative deepening, TT and quiescence need search='negamax'"
+            )
+        if cfg.use_heuristics and not (cfg.use_ordering or advanced):
             raise ValueError("use_heuristics needs use_ordering=True")
-        if self.config.use_iterative_deepening and self.config.search != "negamax":
-            raise ValueError("use_iterative_deepening needs search='negamax'")
-        self.evaluator = EVALUATORS[self.config.evaluator]()
-        self._searcher: Callable[[chess.Board, int, Evaluator], SearchResult] = SEARCHERS[
-            self.config.search
-        ]
-        if self.config.use_iterative_deepening:
+        self.evaluator = EVALUATORS[cfg.evaluator]()
+        self.tt = TranspositionTable(cfg.tt_size_mb) if cfg.use_tt else None
+        self.book: OpeningBook | None = default_book(cfg.seed) if cfg.use_book else None
+        self._timed = advanced or cfg.use_iterative_deepening
+        self._searcher: Callable[..., SearchResult] = SEARCHERS[cfg.search]
+        if advanced:
+            self._searcher = partial(
+                advanced_search,
+                use_heuristics=cfg.use_heuristics,
+                tt=self.tt,
+                quiescence=cfg.use_quiescence,
+                pvs=cfg.use_pvs,
+                null_move=cfg.use_null_move,
+                lmr=cfg.use_lmr,
+                iterative=cfg.use_iterative_deepening,
+                time_limit=cfg.time_limit,
+            )
+        elif cfg.use_iterative_deepening:
             self._searcher = partial(
                 iterative_deepening,
-                order=self.config.use_ordering,
-                time_limit=self.config.time_limit,
-                use_heuristics=self.config.use_heuristics,
+                order=cfg.use_ordering,
+                time_limit=cfg.time_limit,
+                use_heuristics=cfg.use_heuristics,
             )
-        elif self.config.use_ordering:
-            self._searcher = _ordered_negamax(self.config.use_heuristics)
+        elif cfg.use_ordering:
+            self._searcher = _ordered_negamax(cfg.use_heuristics)
 
-    def search(self, board: chess.Board) -> SearchResult:
-        """Search a copy of `board`, so the caller's board is never modified."""
-        return self._searcher(board.copy(stack=True), self.config.max_depth, self.evaluator)
+    def new_game(self) -> None:
+        """Forget what the transposition table learned (call between games)."""
+        if self.tt is not None:
+            self.tt.clear()
+
+    def search(
+        self,
+        board: chess.Board,
+        depth: int | None = None,
+        time_limit: float | None = None,
+    ) -> SearchResult:
+        """Search a copy of `board`, so the caller's board is never modified.
+
+        depth and time_limit override the config for this one call (time only applies to
+        iterative or advanced searches). A book move is returned instantly when there is one.
+        """
+        if self.book is not None:
+            move = self.book.pick(board)
+            if move is not None:
+                return SearchResult(move, 0, 0, 0, 0.0, [move])
+        extra = {"time_limit": time_limit} if time_limit is not None and self._timed else {}
+        return self._searcher(
+            board.copy(stack=True), depth or self.config.max_depth, self.evaluator, **extra
+        )
