@@ -25,6 +25,7 @@ class SearchConfig:
     use_tt: bool = False
     tt_size_mb: int = 64
     use_ordering: bool = False
+    use_heuristics: bool = False  # killer moves + history (needs use_ordering)
     use_quiescence: bool = False
     use_iterative_deepening: bool = False
     threads: int = 1

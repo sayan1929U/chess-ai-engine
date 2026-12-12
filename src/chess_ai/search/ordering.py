@@ -1,6 +1,6 @@
-"""Move ordering: promotions, captures (MVV-LVA), checks, then quiet moves.
+"""Move ordering: promotions, captures (MVV-LVA), killers, checks, history, quiet moves.
 
-Phase 2, Step 1. See docs/notes/phase2.md.
+Phase 2, Steps 1 and 3. See docs/notes/phase2.md.
 
 Alpha-Beta cuts off as soon as it finds a move that is "good enough". If the best move is
 tried FIRST at every node, the tree shrinks from about b^d to about b^(d/2) nodes. We cannot
@@ -12,7 +12,12 @@ queen takes pawn, because capturing a big piece with a small one almost always w
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import chess
+
+if TYPE_CHECKING:
+    from chess_ai.search.heuristics import Heuristics
 
 # Piece ranks for MVV-LVA (only the order matters, not the exact values).
 RANK: dict[chess.PieceType, int] = {
@@ -29,9 +34,17 @@ QUEEN_PROMOTION = 2_000
 UNDER_PROMOTION = 200
 CAPTURE_BASE = 1_000  # + 10 * victim rank - attacker rank
 CHECK_BONUS = 500
+KILLER_BONUS = (800, 700)  # below captures, above checks and plain quiet moves
+HISTORY_CAP = 450  # keeps history below the check bonus, so it only sorts quiet moves
 
 
-def move_score(board: chess.Board, move: chess.Move, tt_move: chess.Move | None = None) -> int:
+def move_score(
+    board: chess.Board,
+    move: chess.Move,
+    tt_move: chess.Move | None = None,
+    heuristics: Heuristics | None = None,
+    ply: int = 0,
+) -> int:
     """Higher = search earlier."""
     if tt_move is not None and move == tt_move:
         return TT_BONUS
@@ -45,11 +58,22 @@ def move_score(board: chess.Board, move: chess.Move, tt_move: chess.Move | None 
         score += QUEEN_PROMOTION if move.promotion == chess.QUEEN else UNDER_PROMOTION
     if board.gives_check(move):
         score += CHECK_BONUS
+    if heuristics is not None and not board.is_capture(move) and not move.promotion:
+        killers = heuristics.killers_at(ply)
+        for slot, killer in enumerate(killers):
+            if move == killer:
+                return score + KILLER_BONUS[slot]
+        score += min(heuristics.history_score(board.turn, move), HISTORY_CAP)
     return score
 
 
-def order_moves(board: chess.Board, tt_move: chess.Move | None = None) -> list[chess.Move]:
+def order_moves(
+    board: chess.Board,
+    tt_move: chess.Move | None = None,
+    heuristics: Heuristics | None = None,
+    ply: int = 0,
+) -> list[chess.Move]:
     """Legal moves, best-looking first. Ties keep python-chess's generation order (stable)."""
     moves = list(board.legal_moves)
-    moves.sort(key=lambda m: move_score(board, m, tt_move), reverse=True)
+    moves.sort(key=lambda m: move_score(board, m, tt_move, heuristics, ply), reverse=True)
     return moves
