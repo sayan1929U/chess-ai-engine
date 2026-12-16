@@ -72,7 +72,9 @@ _FRONT = {
 }
 
 
-def side_features(board: chess.Board, color: chess.Color, out: list[float], sign: int) -> None:
+def _side_features_reference(
+    board: chess.Board, color: chess.Color, out: list[float], sign: int
+) -> None:
     """Add `sign` times this colour's features into `out`."""
     enemy = not color
     own_pawns = int(board.pieces_mask(chess.PAWN, color))
@@ -132,10 +134,116 @@ def side_features(board: chess.Board, color: chess.Color, out: list[float], sign
             out[slot] += sign * chess.popcount(int(board.attacks_mask(square)) & ~own_mask)
 
 
-def extract(board: chess.Board) -> list[float]:
-    """Feature vector, White minus Black (tempo: +1 White to move, -1 Black to move)."""
+def extract_reference(board: chess.Board) -> list[float]:
+    """Straightforward version, kept as the oracle for the fast `extract` (tests compare them)."""
     out = [0.0] * COUNT
-    side_features(board, chess.WHITE, out, 1)
-    side_features(board, chess.BLACK, out, -1)
+    _side_features_reference(board, chess.WHITE, out, 1)
+    _side_features_reference(board, chess.BLACK, out, -1)
     out[INDEX["tempo"]] = 1.0 if board.turn == chess.WHITE else -1.0
+    return out
+
+
+# ---- fast version (Phase 5): same numbers, fewer python-chess calls ----
+
+_RANK1 = chess.BB_RANK_1
+_FILES8 = [1 << f for f in range(8)]  # a file as one bit of an 8-bit "files" mask
+_KING_FILES = [0] * 64  # 8-bit mask of the king's file and its neighbours
+_KING_SHIELD = {chess.WHITE: [0] * 64, chess.BLACK: [0] * 64}
+for _sq in range(64):
+    _f, _r = chess.square_file(_sq), chess.square_rank(_sq)
+    _KING_FILES[_sq] = sum(_FILES8[x] for x in range(max(0, _f - 1), min(7, _f + 1) + 1))
+    for _c, _step in ((chess.WHITE, 1), (chess.BLACK, -1)):
+        _m = 0
+        for _x in range(max(0, _f - 1), min(7, _f + 1) + 1):
+            for _d in (1, 2):
+                if 0 <= _r + _step * _d < 8:
+                    _m |= chess.BB_SQUARES[chess.square(_x, _r + _step * _d)]
+        _KING_SHIELD[_c][_sq] = _m
+_POPCOUNT = int.bit_count
+_I = INDEX
+_FILE_FLOOD_SHIFTS = (8, 16, 32)
+
+
+def _file_set(pawns: int) -> int:
+    """8-bit mask of the files that hold at least one of these pawns."""
+    fill = pawns
+    for shift in _FILE_FLOOD_SHIFTS:
+        fill |= fill >> shift
+    return fill & 0xFF
+
+
+def extract(board: chess.Board) -> list[float]:
+    """Feature vector, White minus Black (tempo: +1 White to move, -1 Black to move).
+
+    Gives exactly the same numbers as `extract_reference`.
+    """
+    out = [0.0] * COUNT
+    # (indexing by colour: chess.WHITE is True and chess.BLACK is False, so use dicts)
+    kings = {c: board.king(c) for c in (chess.WHITE, chess.BLACK)}
+    zones = {}  # squares around the ENEMY king: what this colour attacks to pressure it
+    for c in (chess.WHITE, chess.BLACK):
+        k = kings[not c]
+        zones[c] = chess.BB_KING_ATTACKS[k] if k is not None else 0
+    attack_on_zone = {chess.WHITE: 0, chess.BLACK: 0}  # attacks by that colour on that zone
+    for color in (chess.WHITE, chess.BLACK):
+        sign = 1 if color == chess.WHITE else -1
+        enemy = not color
+        own = int(board.occupied_co[color])
+        pawns = int(board.pieces_mask(chess.PAWN, color))
+        enemy_pawns = int(board.pieces_mask(chess.PAWN, enemy))
+        zone = zones[color]
+        zone_attacks = 0
+
+        n_pawns = _POPCOUNT(pawns)
+        out[0] += sign * n_pawns
+        for pt, slot in ((chess.KNIGHT, 1), (chess.BISHOP, 2), (chess.ROOK, 3), (chess.QUEEN, 4)):
+            mask = int(board.pieces_mask(pt, color))
+            if not mask:
+                continue
+            out[slot] += sign * _POPCOUNT(mask)
+            if pt == chess.BISHOP and _POPCOUNT(mask) >= 2:
+                out[_I["bishop_pair"]] += sign
+            mob = 0
+            for sq in chess.scan_forward(mask):
+                att = int(board.attacks_mask(sq))
+                mob += _POPCOUNT(att & ~own)
+                zone_attacks += _POPCOUNT(att & zone)
+                if pt == chess.ROOK:
+                    file_mask = _FILE_MASK[sq & 7]
+                    if not pawns & file_mask:
+                        name = (
+                            "rook_semi_open_file" if enemy_pawns & file_mask else "rook_open_file"
+                        )
+                        out[_I[name]] += sign
+                    if (sq >> 3) == (6 if color == chess.WHITE else 1):
+                        out[_I["rook_on_7th"]] += sign
+            out[_MOBILITY_SLOT[pt]] += sign * mob
+
+        # pawns: their attacks on the enemy king zone, structure, passed pawns
+        files = _file_set(pawns)
+        out[_I["doubled_pawn"]] += sign * (n_pawns - _POPCOUNT(files))
+        isolated_files = files & ~(((files << 1) & 0xFF) | (files >> 1))
+        for f in range(8):
+            if isolated_files >> f & 1:
+                out[_I["isolated_pawn"]] += sign * _POPCOUNT(pawns & _FILE_MASK[f])
+        front = _FRONT[color]
+        for sq in chess.scan_forward(pawns):
+            zone_attacks += _POPCOUNT(int(board.attacks_mask(sq)) & zone)
+            if not enemy_pawns & front[sq]:
+                out[_I["passed_pawn"]] += sign
+                rank = sq >> 3
+                relative = rank if color == chess.WHITE else 7 - rank
+                out[_I["passed_rank"]] += sign * max(0, relative - 1)
+
+        king = kings[color]
+        if king is not None:
+            out[_I["king_pawn_shield"]] += sign * _POPCOUNT(pawns & _KING_SHIELD[color][king])
+            kf = _KING_FILES[king]
+            out[_I["king_open_file"]] += sign * (_POPCOUNT(kf) - _POPCOUNT(files & kf))
+            zone_attacks += _POPCOUNT(chess.BB_KING_ATTACKS[king] & zone)
+        attack_on_zone[color] = zone_attacks
+
+    # king_zone_attacks of colour c = attacks by the enemy on c's king zone
+    out[_I["king_zone_attacks"]] = float(attack_on_zone[chess.BLACK] - attack_on_zone[chess.WHITE])
+    out[_I["tempo"]] = 1.0 if board.turn == chess.WHITE else -1.0
     return out

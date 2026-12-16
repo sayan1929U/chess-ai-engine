@@ -26,6 +26,7 @@ class SearchConfig:
     use_null_move: bool = False  # null-move pruning
     use_lmr: bool = False  # late move reductions
     use_book: bool = False  # play opening-book moves
+    use_eval_cache: bool = False  # remember static evaluations of positions already seen
     use_iterative_deepening: bool = False
     threads: int = 1
     seed: int = 0

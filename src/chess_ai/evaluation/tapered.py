@@ -15,6 +15,7 @@ features from `features.py`. Material is just another weight, so Texel tuning ca
 from __future__ import annotations
 
 import json
+from operator import mul
 from pathlib import Path
 
 import chess
@@ -86,8 +87,10 @@ def _square_tables() -> tuple[dict[bool, list[list[int]]], dict[bool, list[list[
 _PST_MG, _PST_EG = _square_tables()
 
 
-def terms(board: chess.Board) -> tuple[float, float, int, list[float]]:
-    """(pst_mg, pst_eg, phase, features), all from White's point of view.
+def terms_reference(board: chess.Board) -> tuple[float, float, int, list[float]]:
+    """Straightforward `terms` (oracle for the fast one; tests compare them).
+
+    (pst_mg, pst_eg, phase, features), all from White's point of view.
 
     Texel tuning needs these separately: the weights multiply the features, the rest is fixed.
     """
@@ -98,6 +101,32 @@ def terms(board: chess.Board) -> tuple[float, float, int, list[float]]:
         pst_mg += sign * _PST_MG[piece.color][piece.piece_type][square]
         pst_eg += sign * _PST_EG[piece.color][piece.piece_type][square]
         phase += _PHASE.get(piece.piece_type, 0)
+    return pst_mg, pst_eg, min(phase, MAX_PHASE), features.extract_reference(board)
+
+
+_PIECE_TYPES = (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN, chess.KING)
+
+
+def terms(board: chess.Board) -> tuple[float, float, int, list[float]]:
+    """(pst_mg, pst_eg, phase, features), all from White's point of view.
+
+    Texel tuning needs these separately: the weights multiply the features, the rest is fixed.
+    Same numbers as `terms_reference`, but walks bitboards instead of building piece_map().
+    """
+    pst_mg = pst_eg = 0
+    phase = 0
+    for color, sign in ((chess.WHITE, 1), (chess.BLACK, -1)):
+        mg_tables = _PST_MG[color]
+        eg_tables = _PST_EG[color]
+        for pt in _PIECE_TYPES:
+            mask = int(board.pieces_mask(pt, color))
+            if not mask:
+                continue
+            mg_table, eg_table = mg_tables[pt], eg_tables[pt]
+            for square in chess.scan_forward(mask):
+                pst_mg += sign * mg_table[square]
+                pst_eg += sign * eg_table[square]
+            phase += _PHASE.get(pt, 0) * mask.bit_count()
     return pst_mg, pst_eg, min(phase, MAX_PHASE), features.extract(board)
 
 
@@ -122,8 +151,8 @@ class TaperedEvaluator:
 
     def evaluate(self, board: chess.Board) -> int:
         pst_mg, pst_eg, phase, feats = terms(board)
-        mg = pst_mg + sum(w * f for w, f in zip(self.mg, feats, strict=True) if f)
-        eg = pst_eg + sum(w * f for w, f in zip(self.eg, feats, strict=True) if f)
+        mg = pst_mg + sum(map(mul, self.mg, feats))
+        eg = pst_eg + sum(map(mul, self.eg, feats))
         score = (mg * phase + eg * (MAX_PHASE - phase)) / MAX_PHASE
         value = round(score)
         return value if board.turn == chess.WHITE else -value

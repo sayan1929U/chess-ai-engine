@@ -24,6 +24,7 @@ from pathlib import Path
 import chess
 
 from chess_ai.evaluation.base import Evaluator
+from chess_ai.evaluation.cache import CachedEvaluator
 from chess_ai.evaluation.material import MaterialEvaluator
 from chess_ai.evaluation.pst import PSTEvaluator
 from chess_ai.evaluation.tapered import TunedEvaluator
@@ -62,12 +63,15 @@ def measure(
     full: bool,
     pruning: bool = False,
     evaluator_name: str = "pst",
+    cache: bool = False,
 ) -> Row:
     """full=False: plain Alpha-Beta + material. full=True: every Phase 2 feature + PST.
     pruning=True adds the Phase 3 features (PVS, null-move, LMR)."""
     evaluator: Evaluator = MaterialEvaluator()
     if full:
         evaluator = TunedEvaluator() if evaluator_name == "tuned" else PSTEvaluator()
+    if cache:
+        evaluator = CachedEvaluator(evaluator)
     depths: list[int] = []
     nodes = 0
     elapsed = 0.0
@@ -226,11 +230,36 @@ clearly better: the evaluator is slower (about 7,700 vs 13,000 nodes/sec), so it
 shallower, and short timed matches came out both above and below 50%. Speed is the job of
 Phase 5.
 
+### Phase 5: profiling and speed-ups
+
+Profiling the Phase 4 engine (cProfile, kiwipete, depth 5) showed that about 60% of the time went
+into the evaluator: building `piece_map()` and looping over squares asking python-chess who
+attacks what. Two changes, neither of which changes a single score:
+
+1. Bitboard versions of the feature extraction and the piece-square sums (`features.extract`,
+   `tapered.terms`). The slow versions are kept as `extract_reference` / `terms_reference`, and
+   the tests check that both give identical numbers on hundreds of random positions.
+2. An evaluation cache keyed by piece layout and side to move (`use_eval_cache`). It hits on
+   19-38% of evaluations because iterative deepening revisits the same leaves.
+
+Same search to depth 5 on four positions (identical best move, score and node counts):
+
+| Version | Time per evaluation | Total search time |
+|---------|--------------------|-------------------|
+| reference (Phase 4) | 118 us | 14.40 s |
+| bitboard features | 55 us | 9.36 s |
+| plus cache | | 8.57 s (1.68x faster) |
+
+Timed matches at 0.1 s per move cannot show a speed-up of this size with only 20 games (the error
+bar is about +/-150 Elo): Phase 5 scored 55% against Phase 3 and 42% against Phase 4. The Elo
+effect will be measured properly with many more games in Phase 8. Python is the limit here; a
+bigger step would need a native core, which this project leaves as future work.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 """
 
-TAIL_ROWS = ["Phase 5", "Phase 6"]
+TAIL_ROWS = ["Phase 6"]
 
 
 def table(rows: list[Row], seconds: float) -> str:
@@ -249,10 +278,11 @@ def table(rows: list[Row], seconds: float) -> str:
 
 
 STATUS = (
-    "**Status: Phase 4 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
+    "**Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
     "Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, "
     "null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, "
-    "pawn structure, king safety, Texel tuning). Phase 5 next."
+    "pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). "
+    "Next: Elo match runner and SPRT."
 )
 
 
@@ -282,9 +312,9 @@ def main() -> None:
     if not fens:
         sys.exit("no positions selected")
 
-    total = 4 * len(fens) * args.seconds
+    total = 5 * len(fens) * args.seconds
     print(
-        f"Measuring {len(fens)} positions x 4 configurations x {args.seconds:g} s = ~{total:.0f} s"
+        f"Measuring {len(fens)} positions x 5 configurations x {args.seconds:g} s = ~{total:.0f} s"
     )
     rows = [
         measure("Phase 1", "Alpha-Beta, material eval", fens, args.seconds, full=False),
@@ -311,6 +341,16 @@ def main() -> None:
             full=True,
             pruning=True,
             evaluator_name="tuned",
+        ),
+        measure(
+            "Phase 5",
+            "Phase 4 + faster evaluation, evaluation cache",
+            fens,
+            args.seconds,
+            full=True,
+            pruning=True,
+            evaluator_name="tuned",
+            cache=True,
         ),
     ]
     print()

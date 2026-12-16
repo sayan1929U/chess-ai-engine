@@ -30,10 +30,11 @@ def default_config(hash_mb: int = 64, use_book: bool = True) -> SearchConfig:
     """The strongest configuration the project has: every search feature on."""
     return SearchConfig(
         max_depth=MAX_DEPTH,
-        evaluator="pst",
+        evaluator="tuned",
         use_ordering=True,
         use_heuristics=True,
         use_iterative_deepening=True,
+        use_eval_cache=True,
         use_tt=True,
         tt_size_mb=hash_mb,
         use_quiescence=True,

@@ -19,7 +19,7 @@ A research-grade chess engine built phase by phase: **adversarial search, search
 | 8 | Testing and Elo | cutechess-cli, SPRT, Elo with confidence intervals |
 | 9 | Product and Research | GUI, dashboard, Lichess bot, technical report |
 
-Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 4 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning). Phase 5 next.
+Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). Next: Elo match runner and SPRT.
 
 ## Quick Start
 
@@ -219,17 +219,42 @@ clearly better: the evaluator is slower (about 7,700 vs 13,000 nodes/sec), so it
 shallower, and short timed matches came out both above and below 50%. Speed is the job of
 Phase 5.
 
+### Phase 5: profiling and speed-ups
+
+Profiling the Phase 4 engine (cProfile, kiwipete, depth 5) showed that about 60% of the time went
+into the evaluator: building `piece_map()` and looping over squares asking python-chess who
+attacks what. Two changes, neither of which changes a single score:
+
+1. Bitboard versions of the feature extraction and the piece-square sums (`features.extract`,
+   `tapered.terms`). The slow versions are kept as `extract_reference` / `terms_reference`, and
+   the tests check that both give identical numbers on hundreds of random positions.
+2. An evaluation cache keyed by piece layout and side to move (`use_eval_cache`). It hits on
+   19-38% of evaluations because iterative deepening revisits the same leaves.
+
+Same search to depth 5 on four positions (identical best move, score and node counts):
+
+| Version | Time per evaluation | Total search time |
+|---------|--------------------|-------------------|
+| reference (Phase 4) | 118 us | 14.40 s |
+| bitboard features | 55 us | 9.36 s |
+| plus cache | | 8.57 s (1.68x faster) |
+
+Timed matches at 0.1 s per move cannot show a speed-up of this size with only 20 games (the error
+bar is about +/-150 Elo): Phase 5 scored 55% against Phase 3 and 42% against Phase 4. The Elo
+effect will be measured properly with many more games in Phase 8. Python is the limit here; a
+bigger step would need a native core, which this project leaves as future work.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 Mean depth reached in 5 s per move over the benchmark positions (range in brackets), and nodes per second.
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,630 | not measured yet (Phase 8) | Alpha-Beta, material eval |
-| Phase 2 | 5.5 (4-7) | 8,893 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
-| Phase 3 | 7.2 (5-10) | 10,597 | not measured yet (Phase 8) | Phase 2 + PVS, null-move pruning, LMR |
-| Phase 4 | 6.8 (4-10) | 7,702 | not measured yet (Phase 8) | Phase 3 + tapered, tuned evaluation |
-| Phase 5 | | | | |
+| Phase 1 | 4.8 (4-6) | 20,637 | not measured yet (Phase 8) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,906 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.5 (5-11) | 12,988 | not measured yet (Phase 8) | Phase 2 + PVS, null-move pruning, LMR |
+| Phase 4 | 7.0 (4-10) | 8,687 | not measured yet (Phase 8) | Phase 3 + tapered, tuned evaluation |
+| Phase 5 | 7.8 (5-11) | 13,674 | not measured yet (Phase 8) | Phase 4 + faster evaluation, evaluation cache |
 | Phase 6 | | | | |
 
 ## Tech Stack

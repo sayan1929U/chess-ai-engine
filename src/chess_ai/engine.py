@@ -15,6 +15,7 @@ import chess
 
 from chess_ai.book.opening_book import OpeningBook, default_book
 from chess_ai.evaluation.base import Evaluator
+from chess_ai.evaluation.cache import CachedEvaluator
 from chess_ai.evaluation.material import MaterialEvaluator
 from chess_ai.evaluation.pst import PSTEvaluator
 from chess_ai.evaluation.tapered import TaperedEvaluator, TunedEvaluator
@@ -73,7 +74,9 @@ class Engine:
             )
         if cfg.use_heuristics and not (cfg.use_ordering or advanced):
             raise ValueError("use_heuristics needs use_ordering=True")
-        self.evaluator = EVALUATORS[cfg.evaluator]()
+        self.evaluator: Evaluator = EVALUATORS[cfg.evaluator]()
+        if cfg.use_eval_cache:
+            self.evaluator = CachedEvaluator(self.evaluator)
         self.tt = TranspositionTable(cfg.tt_size_mb) if cfg.use_tt else None
         self.book: OpeningBook | None = default_book(cfg.seed) if cfg.use_book else None
         self._timed = advanced or cfg.use_iterative_deepening
