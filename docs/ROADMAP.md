@@ -230,7 +230,7 @@ Total: about 28 weeks. Run it alongside DSA/interview prep; Phases 0–3 alone a
 
 ## Suggested CV Bullets (fill in after measuring)
 
-> Built a chess engine in Python/C++ with Negamax, Alpha-Beta, PVS, null-move pruning, LMR, Zobrist-hashed transposition tables and quiescence search; reached depth N at M nodes/sec and an estimated Elo of X (SPRT-tested over K games).
+> Built a chess engine in Python with Negamax, Alpha-Beta, PVS, null-move pruning, LMR, Zobrist-hashed transposition tables and quiescence search; reached depth N at M nodes/sec and an estimated Elo of X (SPRT-tested over K games).
 
 > Trained a PyTorch/NNUE-style evaluation network and an AlphaZero-style policy/value network with MCTS self-play; improved over the classical evaluator by Y Elo.
 
