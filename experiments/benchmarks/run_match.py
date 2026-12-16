@@ -1,7 +1,7 @@
 """Match runner: two engine presets play each other; reports W/D/L, score and an Elo estimate.
 
 Presets (all use iterative deepening and a per-move time limit):
-  p1  material, ordering
+  p1  material, plain alpha-beta                                            (Phase 1)
   p2  PST, ordering, killers/history, transposition table, quiescence      (Phase 2)
   p3  p2 + PVS, null-move pruning, late move reductions                     (Phase 3)
   p4d p3 search with the tapered evaluator, hand-set weights                (Phase 4)
@@ -14,6 +14,7 @@ With a time limit the games depend on machine speed, so numbers differ a little 
 
 Usage:
     python experiments/benchmarks/run_match.py --a p3 --b p2 --games 8 --movetime 0.1
+    python experiments/benchmarks/run_match.py --a p5 --b p3 --games 40 --workers 6
     python experiments/benchmarks/run_match.py --a p4 --b p3 --games 24 --depth 3
     (--depth fixes the search depth, so only the evaluation differs, not the speed)
 
@@ -23,12 +24,12 @@ Exit code 1 if engine A scores below --min-score.
 from __future__ import annotations
 
 import argparse
-import math
 import random
 import sys
 import time
 
 import chess
+from elo import elo_from_wdl
 
 from chess_ai.engine import Engine
 from chess_ai.evaluation.material import MaterialEvaluator
@@ -37,7 +38,7 @@ from chess_ai.types import SearchConfig
 ADJUDICATE = 300
 
 PRESETS: dict[str, dict[str, object]] = {
-    "p1": {"evaluator": "material", "use_ordering": True},
+    "p1": {"evaluator": "material"},
     "p2": {
         "evaluator": "pst",
         "use_ordering": True,
@@ -134,13 +135,20 @@ def play(
     return (1.0 if lead >= ADJUDICATE else 0.0 if lead <= -ADJUDICATE else 0.5), plies
 
 
-def elo(score: float, games: int) -> tuple[float, float]:
-    """Elo difference from a score fraction, with a rough 95% error from the trinomial spread."""
-    eps = 0.5 / games
-    s = min(max(score, eps), 1 - eps)
-    diff = -400 * math.log10(1 / s - 1)
-    err = 1.96 * math.sqrt(s * (1 - s) / games) * 400 / (math.log(10) * s * (1 - s))
-    return diff, err
+def play_task(
+    a: str, b: str, game: int, movetime: float, max_plies: int, depth: int | None
+) -> tuple[float, int, float]:
+    """One game of A against B (A has White in even games). Top-level so a process pool can run it.
+
+    Returns A's points, the number of plies and the seconds taken.
+    """
+    start = time.perf_counter()
+    ea, eb = make_engine(a), make_engine(b)
+    a_white = game % 2 == 0
+    white, black = (ea, eb) if a_white else (eb, ea)
+    result, plies = play(white, black, game // 2, movetime, max_plies, depth)
+    points = result if a_white else 1.0 - result
+    return points, plies, time.perf_counter() - start
 
 
 def run_match(
@@ -151,27 +159,34 @@ def run_match(
     max_plies: int,
     verbose: bool = True,
     depth: int | None = None,
+    workers: int = 1,
+    first_game: int = 0,
 ) -> tuple[int, int, int]:
-    ea, eb = make_engine(a), make_engine(b)
+    """Play `games` games (numbered from first_game) and return A's wins, draws, losses."""
     wins = draws = losses = 0
     if verbose:
         limit = f"depth {depth}" if depth else f"{movetime}s per move"
-        print(f"{a} vs {b}: {games} games, {limit}, up to {max_plies} plies")
+        extra = f", {workers} processes" if workers > 1 else ""
+        print(f"{a} vs {b}: {games} games, {limit}, up to {max_plies} plies{extra}")
         print(f"{'game':>4}{a + ' plays':>11}{'result':>9}{'plies':>7}{'seconds':>9}")
-    for game in range(games):
-        a_white = game % 2 == 0
-        start = time.perf_counter()
-        white, black = (ea, eb) if a_white else (eb, ea)
-        result, plies = play(white, black, game // 2, movetime, max_plies, depth)
-        points = result if a_white else 1.0 - result
+    numbers = range(first_game, first_game + games)
+    args = [(a, b, g, movetime, max_plies, depth) for g in numbers]
+    if workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            outcomes = pool.map(play_task, *zip(*args, strict=True))
+            results = list(outcomes)
+    else:
+        results = [play_task(*t) for t in args]
+    for g, (points, plies, seconds) in zip(numbers, results, strict=True):
         wins += points == 1.0
         draws += points == 0.5
         losses += points == 0.0
         if verbose:
             text = {1.0: "win", 0.5: "draw", 0.0: "loss"}[points]
-            colour = "White" if a_white else "Black"
-            elapsed = time.perf_counter() - start
-            print(f"{game + 1:>4}{colour:>11}{text:>9}{plies:>7}{elapsed:>9.1f}", flush=True)
+            colour = "White" if g % 2 == 0 else "Black"
+            print(f"{g - first_game + 1:>4}{colour:>11}{text:>9}{plies:>7}{seconds:>9.1f}")
     return wins, draws, losses
 
 
@@ -185,14 +200,23 @@ def main() -> None:
         "--depth", type=int, default=None, help="fixed depth instead of a time limit"
     )
     parser.add_argument("--max-plies", type=int, default=80)
+    parser.add_argument(
+        "--workers", type=int, default=1, help="games played in parallel (processes)"
+    )
     parser.add_argument("--min-score", type=float, default=0.0)
     args = parser.parse_args()
 
     w, d, loss = run_match(
-        args.a, args.b, args.games, args.movetime, args.max_plies, depth=args.depth
+        args.a,
+        args.b,
+        args.games,
+        args.movetime,
+        args.max_plies,
+        depth=args.depth,
+        workers=args.workers,
     )
     score = (w + 0.5 * d) / args.games
-    diff, err = elo(score, args.games)
+    diff, err = elo_from_wdl(w, d, loss)
     print(f"\n{args.a}: +{w} ={d} -{loss}  score {score:.0%}  Elo {diff:+.0f} +/- {err:.0f}")
     if score < args.min_score:
         print(f"FAIL: score {score:.0%} < {args.min_score:.0%}")

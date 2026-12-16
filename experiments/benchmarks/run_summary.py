@@ -262,7 +262,42 @@ bigger step would need a native core, which this project leaves as future work.
 TAIL_ROWS = ["Phase 6"]
 
 
-def table(rows: list[Row], seconds: float) -> str:
+LADDER = ROOT / "experiments" / "results" / "elo_ladder.json"
+
+
+def load_ladder() -> dict | None:  # type: ignore[type-arg]
+    """Results of run_ladder.py, if it has been run."""
+    if not LADDER.exists():
+        return None
+    return json.loads(LADDER.read_text(encoding="utf-8-sig"))  # type: ignore[no-any-return]
+
+
+def elo_text(label: str, ladder: dict | None) -> str:  # type: ignore[type-arg]
+    if ladder and label in ladder["ratings"]:
+        elo, err = ladder["ratings"][label]
+        return f"{elo:+.0f} (+/- {err:.0f})"
+    return "not measured yet (run_ladder.py)"
+
+
+def ladder_section(ladder: dict | None) -> str:  # type: ignore[type-arg]
+    if not ladder:
+        return ""
+    games = ladder["settings"]["games_per_pair"]
+    text = (
+        f"Elo is relative to Phase 1 (= 0), chained from {games} games per neighbouring pair "
+        f"at {ladder['settings']['movetime']:g} s per move (run_ladder.py). The error bars add "
+        "up along the chain, so only big gaps are meaningful.\n\n"
+        "| Match | W | D | L | Elo difference |\n|-------|---|---|---|----------------|\n"
+    )
+    for pair in ladder["pairs"]:
+        text += (
+            f"| {pair['a']} vs {pair['b']} | {pair['wins']} | {pair['draws']} | "
+            f"{pair['losses']} | {pair['elo']:+.0f} (+/- {pair['error']:.0f}) |\n"
+        )
+    return text + "\n"
+
+
+def table(rows: list[Row], seconds: float, ladder: dict | None = None) -> str:  # type: ignore[type-arg]
     head = (
         f"Mean depth reached in {seconds:g} s per move over the benchmark positions "
         "(range in brackets), and nodes per second.\n\n"
@@ -270,11 +305,11 @@ def table(rows: list[Row], seconds: float) -> str:
         "|---------|-----------|-----------|---------------|-------|\n"
     )
     body = "".join(
-        f"| {r.label} | {r.depth_text} | {r.nps:,} | not measured yet (Phase 8) | {r.notes} |\n"
+        f"| {r.label} | {r.depth_text} | {r.nps:,} | {elo_text(r.label, ladder)} | {r.notes} |\n"
         for r in rows
     )
     body += "".join(f"| {name} | | | | |\n" for name in TAIL_ROWS)
-    return head + body + "\n"
+    return head + body + "\n" + ladder_section(ladder)
 
 
 STATUS = (
@@ -282,7 +317,7 @@ STATUS = (
     "Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, "
     "null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, "
     "pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). "
-    "Next: Elo match runner and SPRT."
+    "Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: neural evaluation."
 )
 
 
@@ -292,7 +327,7 @@ def write_readme(path: Path, rows: list[Row], seconds: float) -> None:
     end = text.find("## Tech Stack")
     if start == -1 or end == -1 or end < start:
         sys.exit("README.md has no '## Results' ... '## Tech Stack' region; nothing written")
-    text = text[:start] + STATIC + table(rows, seconds) + text[end:]
+    text = text[:start] + STATIC + table(rows, seconds, load_ladder()) + text[end:]
     text, count = re.subn(r"\*\*(?:Current phase|Status):[^\n]*", STATUS, text, count=1)
     path.write_text(text, encoding="utf-8", newline="\n")
     note = "status line updated" if count else "status line not found, left alone"
@@ -354,7 +389,7 @@ def main() -> None:
         ),
     ]
     print()
-    print(table(rows, args.seconds))
+    print(table(rows, args.seconds, load_ladder()))
     if args.write_readme:
         write_readme(args.readme, rows, args.seconds)
 

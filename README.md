@@ -19,7 +19,7 @@ A research-grade chess engine built phase by phase: **adversarial search, search
 | 8 | Testing and Elo | cutechess-cli, SPRT, Elo with confidence intervals |
 | 9 | Product and Research | GUI, dashboard, Lichess bot, technical report |
 
-Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). Next: Elo match runner and SPRT.
+Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: neural evaluation.
 
 ## Quick Start
 
@@ -250,12 +250,21 @@ Mean depth reached in 5 s per move over the benchmark positions (range in bracke
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,637 | not measured yet (Phase 8) | Alpha-Beta, material eval |
-| Phase 2 | 5.5 (4-7) | 8,906 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
-| Phase 3 | 7.5 (5-11) | 12,988 | not measured yet (Phase 8) | Phase 2 + PVS, null-move pruning, LMR |
-| Phase 4 | 7.0 (4-10) | 8,687 | not measured yet (Phase 8) | Phase 3 + tapered, tuned evaluation |
-| Phase 5 | 7.8 (5-11) | 13,674 | not measured yet (Phase 8) | Phase 4 + faster evaluation, evaluation cache |
+| Phase 1 | 4.8 (4-6) | 20,663 | +0 (+/- 0) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,864 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.5 (5-11) | 12,972 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
+| Phase 4 | 7.0 (4-10) | 8,684 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
+| Phase 5 | 7.8 (5-11) | 13,645 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
 | Phase 6 | | | | |
+
+Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at 0.1 s per move (run_ladder.py). The error bars add up along the chain, so only big gaps are meaningful.
+
+| Match | W | D | L | Elo difference |
+|-------|---|---|---|----------------|
+| p2 vs p1 | 57 | 3 | 0 | +636 (+/- 196) |
+| p3 vs p2 | 22 | 21 | 17 | +29 (+/- 71) |
+| p4 vs p3 | 18 | 22 | 20 | -12 (+/- 70) |
+| p5 vs p4 | 22 | 17 | 21 | +6 (+/- 74) |
 
 ## Tech Stack
 
