@@ -19,7 +19,7 @@ A research-grade chess engine built phase by phase: **adversarial search, search
 | 8 | Testing and Elo | cutechess-cli, SPRT, Elo with confidence intervals |
 | 9 | Product and Research | GUI, dashboard, Lichess bot, technical report |
 
-Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 3 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI). Phase 4 next.
+Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 4 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning). Phase 5 next.
 
 ## Quick Start
 
@@ -193,16 +193,42 @@ depth, so mate puzzles need one extra ply, which iterative deepening supplies. T
 has an opening book (22 lines, 144 positions, plus a Polyglot .bin reader) and speaks UCI, so
 it can be loaded into a chess GUI.
 
+### Phase 4: tapered evaluation and Texel tuning
+
+The evaluator blends a middlegame and an endgame score by game phase, and adds 21 features
+(material, bishop pair, pawn structure, rook files, king safety, mobility, tempo). Because the
+score is a weighted sum of features, the weights were fitted to game results (Texel tuning):
+16,210 quiet positions from 702 self-play games, labelled with the game result, validated on
+games the tuner never saw. How well each evaluator predicts the result (mean squared error of
+the win probability, lower is better; "always 0.5" scores 0.21718):
+
+| Evaluator | Validation loss |
+|-----------|-----------------|
+| material | 0.09480 |
+| piece-square tables (Phase 2) | 0.09275 |
+| tapered, hand-set weights | 0.09138 |
+| tapered, Texel-tuned | 0.09085 |
+
+Each step helps, but the last one only a little: the data are depth-2 self-play games, so the
+labels are noisy. A plain fit with no regularisation gave odd weights (a negative passed-pawn
+bonus) and a worse validation score; a ridge penalty towards the starting weights fixed that.
+Playing strength, tuned evaluator against the Phase 3 (PST) evaluator with the same search:
+at equal depth 3 over 24 games it scored 62% (+12 =6 -6, Elo +89 +/- 144) and the hand-set
+version 69% (+13 =7 -4), so the evaluation itself is better. At equal time per move it is not
+clearly better: the evaluator is slower (about 7,700 vs 13,000 nodes/sec), so it searches
+shallower, and short timed matches came out both above and below 50%. Speed is the job of
+Phase 5.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 Mean depth reached in 5 s per move over the benchmark positions (range in brackets), and nodes per second.
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,641 | not measured yet (Phase 8) | Alpha-Beta, material eval |
-| Phase 2 | 5.5 (4-7) | 8,846 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
-| Phase 3 | 7.5 (5-11) | 12,896 | not measured yet (Phase 8) | Phase 2 + PVS, null-move pruning, LMR |
-| Phase 4 | | | | |
+| Phase 1 | 4.8 (4-6) | 20,630 | not measured yet (Phase 8) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,893 | not measured yet (Phase 8) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.2 (5-10) | 10,597 | not measured yet (Phase 8) | Phase 2 + PVS, null-move pruning, LMR |
+| Phase 4 | 6.8 (4-10) | 7,702 | not measured yet (Phase 8) | Phase 3 + tapered, tuned evaluation |
 | Phase 5 | | | | |
 | Phase 6 | | | | |
 

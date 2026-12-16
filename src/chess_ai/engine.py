@@ -17,6 +17,7 @@ from chess_ai.book.opening_book import OpeningBook, default_book
 from chess_ai.evaluation.base import Evaluator
 from chess_ai.evaluation.material import MaterialEvaluator
 from chess_ai.evaluation.pst import PSTEvaluator
+from chess_ai.evaluation.tapered import TaperedEvaluator, TunedEvaluator
 from chess_ai.search.advanced import advanced_search
 from chess_ai.search.heuristics import Heuristics
 from chess_ai.search.iterative import iterative_deepening
@@ -28,6 +29,8 @@ from chess_ai.types import SearchConfig, SearchResult
 EVALUATORS: dict[str, Callable[[], Evaluator]] = {
     "material": MaterialEvaluator,
     "pst": PSTEvaluator,
+    "tapered": TaperedEvaluator,
+    "tuned": TunedEvaluator,
 }
 
 SEARCHERS: dict[str, Callable[[chess.Board, int, Evaluator], SearchResult]] = {

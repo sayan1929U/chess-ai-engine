@@ -26,6 +26,7 @@ import chess
 from chess_ai.evaluation.base import Evaluator
 from chess_ai.evaluation.material import MaterialEvaluator
 from chess_ai.evaluation.pst import PSTEvaluator
+from chess_ai.evaluation.tapered import TunedEvaluator
 from chess_ai.search.advanced import advanced_search
 from chess_ai.search.iterative import iterative_deepening
 from chess_ai.search.table import TranspositionTable
@@ -54,11 +55,19 @@ class Row:
 
 
 def measure(
-    label: str, notes: str, fens: list[str], seconds: float, full: bool, pruning: bool = False
+    label: str,
+    notes: str,
+    fens: list[str],
+    seconds: float,
+    full: bool,
+    pruning: bool = False,
+    evaluator_name: str = "pst",
 ) -> Row:
     """full=False: plain Alpha-Beta + material. full=True: every Phase 2 feature + PST.
     pruning=True adds the Phase 3 features (PVS, null-move, LMR)."""
-    evaluator: Evaluator = PSTEvaluator() if full else MaterialEvaluator()
+    evaluator: Evaluator = MaterialEvaluator()
+    if full:
+        evaluator = TunedEvaluator() if evaluator_name == "tuned" else PSTEvaluator()
     depths: list[int] = []
     nodes = 0
     elapsed = 0.0
@@ -191,11 +200,37 @@ depth, so mate puzzles need one extra ply, which iterative deepening supplies. T
 has an opening book (22 lines, 144 positions, plus a Polyglot .bin reader) and speaks UCI, so
 it can be loaded into a chess GUI.
 
+### Phase 4: tapered evaluation and Texel tuning
+
+The evaluator blends a middlegame and an endgame score by game phase, and adds 21 features
+(material, bishop pair, pawn structure, rook files, king safety, mobility, tempo). Because the
+score is a weighted sum of features, the weights were fitted to game results (Texel tuning):
+16,210 quiet positions from 702 self-play games, labelled with the game result, validated on
+games the tuner never saw. How well each evaluator predicts the result (mean squared error of
+the win probability, lower is better; "always 0.5" scores 0.21718):
+
+| Evaluator | Validation loss |
+|-----------|-----------------|
+| material | 0.09480 |
+| piece-square tables (Phase 2) | 0.09275 |
+| tapered, hand-set weights | 0.09138 |
+| tapered, Texel-tuned | 0.09085 |
+
+Each step helps, but the last one only a little: the data are depth-2 self-play games, so the
+labels are noisy. A plain fit with no regularisation gave odd weights (a negative passed-pawn
+bonus) and a worse validation score; a ridge penalty towards the starting weights fixed that.
+Playing strength, tuned evaluator against the Phase 3 (PST) evaluator with the same search:
+at equal depth 3 over 24 games it scored 62% (+12 =6 -6, Elo +89 +/- 144) and the hand-set
+version 69% (+13 =7 -4), so the evaluation itself is better. At equal time per move it is not
+clearly better: the evaluator is slower (about 7,700 vs 13,000 nodes/sec), so it searches
+shallower, and short timed matches came out both above and below 50%. Speed is the job of
+Phase 5.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 """
 
-TAIL_ROWS = ["Phase 4", "Phase 5", "Phase 6"]
+TAIL_ROWS = ["Phase 5", "Phase 6"]
 
 
 def table(rows: list[Row], seconds: float) -> str:
@@ -214,9 +249,10 @@ def table(rows: list[Row], seconds: float) -> str:
 
 
 STATUS = (
-    "**Status: Phase 3 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
+    "**Status: Phase 4 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
     "Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, "
-    "null-move pruning, late move reductions, opening book, UCI). Phase 4 next."
+    "null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, "
+    "pawn structure, king safety, Texel tuning). Phase 5 next."
 )
 
 
@@ -246,9 +282,9 @@ def main() -> None:
     if not fens:
         sys.exit("no positions selected")
 
-    total = 3 * len(fens) * args.seconds
+    total = 4 * len(fens) * args.seconds
     print(
-        f"Measuring {len(fens)} positions x 3 configurations x {args.seconds:g} s = ~{total:.0f} s"
+        f"Measuring {len(fens)} positions x 4 configurations x {args.seconds:g} s = ~{total:.0f} s"
     )
     rows = [
         measure("Phase 1", "Alpha-Beta, material eval", fens, args.seconds, full=False),
@@ -266,6 +302,15 @@ def main() -> None:
             args.seconds,
             full=True,
             pruning=True,
+        ),
+        measure(
+            "Phase 4",
+            "Phase 3 + tapered, tuned evaluation",
+            fens,
+            args.seconds,
+            full=True,
+            pruning=True,
+            evaluator_name="tuned",
         ),
     ]
     print()

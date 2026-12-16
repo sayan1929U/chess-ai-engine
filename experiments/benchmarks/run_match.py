@@ -4,6 +4,8 @@ Presets (all use iterative deepening and a per-move time limit):
   p1  material, ordering
   p2  PST, ordering, killers/history, transposition table, quiescence      (Phase 2)
   p3  p2 + PVS, null-move pruning, late move reductions                     (Phase 3)
+  p4d p3 search with the tapered evaluator, hand-set weights                (Phase 4)
+  p4  p3 search with the tapered evaluator, Texel-tuned weights             (Phase 4)
 
 Games start from a few seeded random opening moves (each opening is played with both colours),
 and are cut off after --max-plies and adjudicated by material (>= 300 centipawns wins).
@@ -11,7 +13,8 @@ With a time limit the games depend on machine speed, so numbers differ a little 
 
 Usage:
     python experiments/benchmarks/run_match.py --a p3 --b p2 --games 8 --movetime 0.1
-    python experiments/benchmarks/run_match.py --a p3 --b p2 --min-score 0.5
+    python experiments/benchmarks/run_match.py --a p4 --b p3 --games 24 --depth 3
+    (--depth fixes the search depth, so only the evaluation differs, not the speed)
 
 Exit code 1 if engine A scores below --min-score.
 """
@@ -51,6 +54,26 @@ PRESETS: dict[str, dict[str, object]] = {
         "use_null_move": True,
         "use_lmr": True,
     },
+    "p4d": {
+        "evaluator": "tapered",
+        "use_ordering": True,
+        "use_heuristics": True,
+        "use_tt": True,
+        "use_quiescence": True,
+        "use_pvs": True,
+        "use_null_move": True,
+        "use_lmr": True,
+    },
+    "p4": {
+        "evaluator": "tuned",
+        "use_ordering": True,
+        "use_heuristics": True,
+        "use_tt": True,
+        "use_quiescence": True,
+        "use_pvs": True,
+        "use_null_move": True,
+        "use_lmr": True,
+    },
 }
 
 
@@ -66,7 +89,12 @@ def make_engine(preset: str, max_depth: int = 40) -> Engine:
 
 
 def play(
-    white: Engine, black: Engine, opening_seed: int, movetime: float, max_plies: int
+    white: Engine,
+    black: Engine,
+    opening_seed: int,
+    movetime: float,
+    max_plies: int,
+    depth: int | None = None,
 ) -> tuple[float, int]:
     """Result for White (1, 0.5, 0) and the number of plies played."""
     rng = random.Random(opening_seed)
@@ -78,7 +106,10 @@ def play(
     plies = 0
     while not board.is_game_over(claim_draw=True) and plies < max_plies:
         engine = white if board.turn == chess.WHITE else black
-        move = engine.search(board, time_limit=movetime).best_move
+        if depth is None:
+            move = engine.search(board, time_limit=movetime).best_move
+        else:
+            move = engine.search(board, depth=depth).best_move
         assert move is not None
         board.push(move)
         plies += 1
@@ -101,18 +132,25 @@ def elo(score: float, games: int) -> tuple[float, float]:
 
 
 def run_match(
-    a: str, b: str, games: int, movetime: float, max_plies: int, verbose: bool = True
+    a: str,
+    b: str,
+    games: int,
+    movetime: float,
+    max_plies: int,
+    verbose: bool = True,
+    depth: int | None = None,
 ) -> tuple[int, int, int]:
     ea, eb = make_engine(a), make_engine(b)
     wins = draws = losses = 0
     if verbose:
-        print(f"{a} vs {b}: {games} games, {movetime}s per move, up to {max_plies} plies")
+        limit = f"depth {depth}" if depth else f"{movetime}s per move"
+        print(f"{a} vs {b}: {games} games, {limit}, up to {max_plies} plies")
         print(f"{'game':>4}{a + ' plays':>11}{'result':>9}{'plies':>7}{'seconds':>9}")
     for game in range(games):
         a_white = game % 2 == 0
         start = time.perf_counter()
         white, black = (ea, eb) if a_white else (eb, ea)
-        result, plies = play(white, black, game // 2, movetime, max_plies)
+        result, plies = play(white, black, game // 2, movetime, max_plies, depth)
         points = result if a_white else 1.0 - result
         wins += points == 1.0
         draws += points == 0.5
@@ -131,11 +169,16 @@ def main() -> None:
     parser.add_argument("--b", choices=PRESETS, default="p2")
     parser.add_argument("--games", type=int, default=8)
     parser.add_argument("--movetime", type=float, default=0.1)
+    parser.add_argument(
+        "--depth", type=int, default=None, help="fixed depth instead of a time limit"
+    )
     parser.add_argument("--max-plies", type=int, default=80)
     parser.add_argument("--min-score", type=float, default=0.0)
     args = parser.parse_args()
 
-    w, d, loss = run_match(args.a, args.b, args.games, args.movetime, args.max_plies)
+    w, d, loss = run_match(
+        args.a, args.b, args.games, args.movetime, args.max_plies, depth=args.depth
+    )
     score = (w + 0.5 * d) / args.games
     diff, err = elo(score, args.games)
     print(f"\n{args.a}: +{w} ={d} -{loss}  score {score:.0%}  Elo {diff:+.0f} +/- {err:.0f}")

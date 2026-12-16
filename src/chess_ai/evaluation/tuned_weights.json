@@ -1,0 +1,95 @@
+{
+  "info": {
+    "positions": 16210,
+    "k": 0.003449,
+    "l2": 1e-06,
+    "validation_loss_before": 0.0914,
+    "validation_loss_after": 0.09089
+  },
+  "weights": {
+    "pawn": [
+      100,
+      95
+    ],
+    "knight": [
+      319,
+      319
+    ],
+    "bishop": [
+      330,
+      330
+    ],
+    "rook": [
+      499,
+      502
+    ],
+    "queen": [
+      901,
+      901
+    ],
+    "bishop_pair": [
+      30,
+      40
+    ],
+    "doubled_pawn": [
+      -11,
+      -20
+    ],
+    "isolated_pawn": [
+      -15,
+      -11
+    ],
+    "passed_pawn": [
+      7,
+      17
+    ],
+    "passed_rank": [
+      0,
+      13
+    ],
+    "rook_open_file": [
+      20,
+      10
+    ],
+    "rook_semi_open_file": [
+      12,
+      12
+    ],
+    "rook_on_7th": [
+      20,
+      21
+    ],
+    "king_pawn_shield": [
+      6,
+      -4
+    ],
+    "king_open_file": [
+      -13,
+      4
+    ],
+    "king_zone_attacks": [
+      -3,
+      2
+    ],
+    "mobility_knight": [
+      -4,
+      -5
+    ],
+    "mobility_bishop": [
+      2,
+      5
+    ],
+    "mobility_rook": [
+      1,
+      14
+    ],
+    "mobility_queen": [
+      -1,
+      12
+    ],
+    "tempo": [
+      12,
+      10
+    ]
+  }
+}
