@@ -27,11 +27,20 @@ from chess_ai.search.negamax import negamax
 from chess_ai.search.table import TranspositionTable
 from chess_ai.types import SearchConfig, SearchResult
 
+
+def _neural() -> Evaluator:
+    """Built on demand so that numpy is only needed when this evaluator is chosen."""
+    from chess_ai.evaluation.neural import NeuralEvaluator
+
+    return NeuralEvaluator()
+
+
 EVALUATORS: dict[str, Callable[[], Evaluator]] = {
     "material": MaterialEvaluator,
     "pst": PSTEvaluator,
     "tapered": TaperedEvaluator,
     "tuned": TunedEvaluator,
+    "neural": _neural,
 }
 
 SEARCHERS: dict[str, Callable[[chess.Board, int, Evaluator], SearchResult]] = {

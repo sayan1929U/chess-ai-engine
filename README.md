@@ -19,7 +19,7 @@ A research-grade chess engine built phase by phase: **adversarial search, search
 | 8 | Testing and Elo | cutechess-cli, SPRT, Elo with confidence intervals |
 | 9 | Product and Research | GUI, dashboard, Lichess bot, technical report |
 
-Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: neural evaluation.
+Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups; Phase 6: neural value network). Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: self-play demo and GUI.
 
 ## Quick Start
 
@@ -244,18 +244,44 @@ bar is about +/-150 Elo): Phase 5 scored 55% against Phase 3 and 42% against Pha
 effect will be measured properly with many more games in Phase 8. Python is the limit here; a
 bigger step would need a native core, which this project leaves as future work.
 
+### Phase 6: neural value network
+
+A small network (768 inputs: which piece of mine/theirs stands on which square, seen from the
+side to move; 64 and 32 hidden units; one output) plus an exact material term. It is trained
+with hand-written backprop in numpy (checked against numerical gradients in the tests), on the
+Texel positions with game results mixed with the classical evaluator's opinion, plus 150,000
+unlabelled random-playout positions that only carry the classical opinion. Only numpy is needed
+to play. (PyTorch was not available in the build environment, so the same architecture is
+implemented directly in numpy; exporting it to PyTorch is straightforward.)
+
+| Evaluator | Validation loss | Time per evaluation |
+|-----------|-----------------|---------------------|
+| piece-square tables | 0.09275 | 11 us |
+| tapered, tuned | 0.09085 | 34 us |
+| neural network | 0.09175 | 22 us |
+
+As a predictor of game results the network is about as good as the hand-tuned evaluator and
+slightly better than piece-square tables. It is not better, because it was trained to imitate
+the tuned evaluator on a small data set; networks like NNUE are trained on hundreds of millions
+of positions. In play it is clearly worse: at equal depth 3 over 16 games against the Phase 3
+(PST) engine it scored 22% (+2 =3 -11). Its scores differ from the tuned evaluator by about 50
+centipawns on a typical position, and a search happily exploits that noise. So the classical
+tuned evaluator stays the default; the neural one is available as `evaluator="neural"`.
+The honest result of this phase is the pipeline (encoding, training, evaluation, integration)
+and the measurement, not a stronger engine.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 Mean depth reached in 5 s per move over the benchmark positions (range in brackets), and nodes per second.
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,663 | +0 (+/- 0) | Alpha-Beta, material eval |
-| Phase 2 | 5.5 (4-7) | 8,864 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
-| Phase 3 | 7.5 (5-11) | 12,972 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
-| Phase 4 | 7.0 (4-10) | 8,684 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
-| Phase 5 | 7.8 (5-11) | 13,645 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
-| Phase 6 | | | | |
+| Phase 1 | 4.8 (4-6) | 20,637 | +0 (+/- 0) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,843 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.5 (5-11) | 13,007 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
+| Phase 4 | 7.0 (4-10) | 8,672 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
+| Phase 5 | 7.5 (5-11) | 11,985 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
+| Phase 6 | 7.2 (5-10) | 11,315 | +484 (+/- 247) | Phase 5 search with the neural value network |
 
 Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at 0.1 s per move (run_ladder.py). The error bars add up along the chain, so only big gaps are meaningful.
 
@@ -265,6 +291,7 @@ Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at
 | p3 vs p2 | 22 | 21 | 17 | +29 (+/- 71) |
 | p4 vs p3 | 18 | 22 | 20 | -12 (+/- 70) |
 | p5 vs p4 | 22 | 17 | 21 | +6 (+/- 74) |
+| p6 vs p5 | 9 | 14 | 37 | -176 (+/- 83) |
 
 ## Tech Stack
 

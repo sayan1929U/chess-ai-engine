@@ -7,6 +7,7 @@ Presets (all use iterative deepening and a per-move time limit):
   p4d p3 search with the tapered evaluator, hand-set weights                (Phase 4)
   p4  p3 search with the tapered evaluator, Texel-tuned weights             (Phase 4)
   p5  p4 + faster evaluation (bitboard features) and the evaluation cache    (Phase 5)
+  p6  p5 search with the neural value network instead of the tuned evaluator (Phase 6)
 
 Games start from a few seeded random opening moves (each opening is played with both colours),
 and are cut off after --max-plies and adjudicated by material (>= 300 centipawns wins).
@@ -78,6 +79,17 @@ PRESETS: dict[str, dict[str, object]] = {
     },
     "p5": {
         "evaluator": "tuned",
+        "use_ordering": True,
+        "use_heuristics": True,
+        "use_tt": True,
+        "use_quiescence": True,
+        "use_pvs": True,
+        "use_null_move": True,
+        "use_lmr": True,
+        "use_eval_cache": True,
+    },
+    "p6": {
+        "evaluator": "neural",
         "use_ordering": True,
         "use_heuristics": True,
         "use_tt": True,

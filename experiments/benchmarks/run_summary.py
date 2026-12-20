@@ -69,7 +69,12 @@ def measure(
     pruning=True adds the Phase 3 features (PVS, null-move, LMR)."""
     evaluator: Evaluator = MaterialEvaluator()
     if full:
-        evaluator = TunedEvaluator() if evaluator_name == "tuned" else PSTEvaluator()
+        if evaluator_name == "neural":
+            from chess_ai.evaluation.neural import NeuralEvaluator
+
+            evaluator = NeuralEvaluator()
+        else:
+            evaluator = TunedEvaluator() if evaluator_name == "tuned" else PSTEvaluator()
     if cache:
         evaluator = CachedEvaluator(evaluator)
     depths: list[int] = []
@@ -255,11 +260,37 @@ bar is about +/-150 Elo): Phase 5 scored 55% against Phase 3 and 42% against Pha
 effect will be measured properly with many more games in Phase 8. Python is the limit here; a
 bigger step would need a native core, which this project leaves as future work.
 
+### Phase 6: neural value network
+
+A small network (768 inputs: which piece of mine/theirs stands on which square, seen from the
+side to move; 64 and 32 hidden units; one output) plus an exact material term. It is trained
+with hand-written backprop in numpy (checked against numerical gradients in the tests), on the
+Texel positions with game results mixed with the classical evaluator's opinion, plus 150,000
+unlabelled random-playout positions that only carry the classical opinion. Only numpy is needed
+to play. (PyTorch was not available in the build environment, so the same architecture is
+implemented directly in numpy; exporting it to PyTorch is straightforward.)
+
+| Evaluator | Validation loss | Time per evaluation |
+|-----------|-----------------|---------------------|
+| piece-square tables | 0.09275 | 11 us |
+| tapered, tuned | 0.09085 | 34 us |
+| neural network | 0.09175 | 22 us |
+
+As a predictor of game results the network is about as good as the hand-tuned evaluator and
+slightly better than piece-square tables. It is not better, because it was trained to imitate
+the tuned evaluator on a small data set; networks like NNUE are trained on hundreds of millions
+of positions. In play it is clearly worse: at equal depth 3 over 16 games against the Phase 3
+(PST) engine it scored 22% (+2 =3 -11). Its scores differ from the tuned evaluator by about 50
+centipawns on a typical position, and a search happily exploits that noise. So the classical
+tuned evaluator stays the default; the neural one is available as `evaluator="neural"`.
+The honest result of this phase is the pipeline (encoding, training, evaluation, integration)
+and the measurement, not a stronger engine.
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 """
 
-TAIL_ROWS = ["Phase 6"]
+TAIL_ROWS: list[str] = []
 
 
 LADDER = ROOT / "experiments" / "results" / "elo_ladder.json"
@@ -316,8 +347,9 @@ STATUS = (
     "**Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
     "Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, "
     "null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, "
-    "pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups). "
-    "Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: neural evaluation."
+    "pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups; "
+    "Phase 6: neural value network). "
+    "Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: self-play demo and GUI."
 )
 
 
@@ -347,9 +379,9 @@ def main() -> None:
     if not fens:
         sys.exit("no positions selected")
 
-    total = 5 * len(fens) * args.seconds
+    total = 6 * len(fens) * args.seconds
     print(
-        f"Measuring {len(fens)} positions x 5 configurations x {args.seconds:g} s = ~{total:.0f} s"
+        f"Measuring {len(fens)} positions x 6 configurations x {args.seconds:g} s = ~{total:.0f} s"
     )
     rows = [
         measure("Phase 1", "Alpha-Beta, material eval", fens, args.seconds, full=False),
@@ -385,6 +417,16 @@ def main() -> None:
             full=True,
             pruning=True,
             evaluator_name="tuned",
+            cache=True,
+        ),
+        measure(
+            "Phase 6",
+            "Phase 5 search with the neural value network",
+            fens,
+            args.seconds,
+            full=True,
+            pruning=True,
+            evaluator_name="neural",
             cache=True,
         ),
     ]

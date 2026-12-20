@@ -8,6 +8,7 @@ run_summary.py --write-readme puts it into the README table.
 Usage:
     python experiments/benchmarks/run_ladder.py                     # 40 games per pair
     python experiments/benchmarks/run_ladder.py --games 100 --workers 6 --movetime 0.1
+    python experiments/benchmarks/run_ladder.py --games 60 --workers 6 --resume   # only new pairs
 
 A chain is only as good as its weakest link: with 40 games per pair each error bar is about
 +/-100 Elo, so only large gaps are visible. Use SPRT (run_sprt.py) to settle a close pair.
@@ -26,8 +27,15 @@ from elo import elo_from_wdl
 from run_match import run_match
 
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "elo_ladder.json"
-CHAIN = ["p1", "p2", "p3", "p4", "p5"]
-PHASE = {"p1": "Phase 1", "p2": "Phase 2", "p3": "Phase 3", "p4": "Phase 4", "p5": "Phase 5"}
+CHAIN = ["p1", "p2", "p3", "p4", "p5", "p6"]
+PHASE = {
+    "p1": "Phase 1",
+    "p2": "Phase 2",
+    "p3": "Phase 3",
+    "p4": "Phase 4",
+    "p5": "Phase 5",
+    "p6": "Phase 6",
+}
 
 
 def main() -> None:
@@ -37,6 +45,11 @@ def main() -> None:
     parser.add_argument("--max-plies", type=int, default=100)
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--out", type=Path, default=RESULTS)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="keep pairs already in the results file (same games and movetime), play only new ones",
+    )
     args = parser.parse_args()
     games = args.games + args.games % 2
 
@@ -46,12 +59,25 @@ def main() -> None:
     print(f"{'pair':<10}{'W':>4}{'D':>4}{'L':>4}{'score':>8}{'Elo':>8}{'+/-':>7}{'minutes':>9}")
     pairs = []
     ratings = {CHAIN[0]: (0.0, 0.0)}
+    old: dict[tuple[str, str], dict] = {}  # type: ignore[type-arg]
+    if args.resume and args.out.exists():
+        saved = json.loads(args.out.read_text(encoding="utf-8-sig"))
+        same = saved["settings"] == {"games_per_pair": games, "movetime": args.movetime}
+        if same:
+            old = {(p["a"], p["b"]): p for p in saved["pairs"]}
+        else:
+            print("(settings differ from the saved file, so every pair is played again)\n")
     for weaker, stronger in zip(CHAIN, CHAIN[1:], strict=False):
         start = time.perf_counter()
-        w, d, lo = run_match(
-            stronger, weaker, games, args.movetime, args.max_plies, verbose=False,
-            workers=args.workers,
-        )  # fmt: skip
+        if (stronger, weaker) in old:
+            w, d, lo = (old[(stronger, weaker)][k] for k in ("wins", "draws", "losses"))
+            note = " (kept)"
+        else:
+            w, d, lo = run_match(
+                stronger, weaker, games, args.movetime, args.max_plies, verbose=False,
+                workers=args.workers,
+            )  # fmt: skip
+            note = ""
         elo, err = elo_from_wdl(w, d, lo)
         base, base_err = ratings[weaker]
         ratings[stronger] = (base + elo, math.hypot(base_err, err))
@@ -63,7 +89,7 @@ def main() -> None:
         mins = (time.perf_counter() - start) / 60
         print(
             f"{stronger + '-' + weaker:<10}{w:>4}{d:>4}{lo:>4}{score:>8.0%}{elo:>+8.0f}{err:>7.0f}"
-            f"{mins:>9.1f}",
+            f"{mins:>9.1f}{note}",
             flush=True,
         )
 
