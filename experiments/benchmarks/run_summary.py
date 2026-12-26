@@ -286,6 +286,35 @@ tuned evaluator stays the default; the neural one is available as `evaluator="ne
 The honest result of this phase is the pipeline (encoding, training, evaluation, integration)
 and the measurement, not a stronger engine.
 
+### Play it, plug it into a GUI, watch it play itself
+
+```
+pip install pygame
+python -m chess_ai.interfaces.gui                    # play against the engine (you are White)
+python -m chess_ai.interfaces.gui --color black --movetime 3
+python -m chess_ai.interfaces.uci                    # UCI engine for Arena / Cute Chess
+python experiments/selfplay.py --games 6             # engine plays itself, games saved as PGN
+```
+
+The GUI shows an evaluation bar, the engine's depth, node count and expected line, and the move
+list. Click a piece, then a highlighted square. Keys: N new game, U take back, F flip, C change
+colour.
+
+### What worked, what did not, what is next
+
+Phase 2 (ordering, iterative deepening, transposition table, quiescence, piece-square tables)
+is where the strength is: it beat the Phase 1 engine 57 games to 0. Phases 3 to 5 cut nodes and
+raise search depth, but at 60 games per pair the Elo ladder cannot tell them apart; the neural
+evaluator of Phase 6 is measurably weaker (-176 Elo, +/- 83). Strength was measured only against
+earlier versions of this engine. The full write-up, including limitations and future work (a
+compiled core, an MCTS self-play loop, more training data, tablebases), is in
+[docs/report/REPORT.md](docs/report/REPORT.md). Charts:
+`python experiments/benchmarks/plot_results.py` writes `docs/images/elo_ladder.png` and
+`docs/images/eval_quality.png`.
+
+![Evaluator quality](docs/images/eval_quality.png)
+![Elo ladder](docs/images/elo_ladder.png)
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 """
@@ -344,12 +373,13 @@ def table(rows: list[Row], seconds: float, ladder: dict | None = None) -> str:  
 
 
 STATUS = (
-    "**Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, "
-    "Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, "
+    "**Status: all phases complete** (Phase 2: move ordering, iterative deepening, "
+    "killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; "
+    "Phase 3: PVS, "
     "null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, "
     "pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups; "
     "Phase 6: neural value network). "
-    "Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: self-play demo and GUI."
+    "Phase 7 self-play demo, Phase 8 Elo tools, Phase 9 GUI and report."
 )
 
 

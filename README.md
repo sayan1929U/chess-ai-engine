@@ -276,12 +276,12 @@ Mean depth reached in 5 s per move over the benchmark positions (range in bracke
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,637 | +0 (+/- 0) | Alpha-Beta, material eval |
-| Phase 2 | 5.5 (4-7) | 8,843 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
-| Phase 3 | 7.5 (5-11) | 13,007 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
-| Phase 4 | 7.0 (4-10) | 8,672 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
-| Phase 5 | 7.5 (5-11) | 11,985 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
-| Phase 6 | 7.2 (5-10) | 11,315 | +484 (+/- 247) | Phase 5 search with the neural value network |
+| Phase 1 | 4.8 (4-6) | 20,642 | +0 (+/- 0) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,857 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.2 (4-11) | 11,018 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
+| Phase 4 | 7.0 (4-10) | 8,679 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
+| Phase 5 | 7.8 (5-11) | 13,740 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
+| Phase 6 | 7.2 (5-10) | 11,221 | +484 (+/- 247) | Phase 5 search with the neural value network |
 
 Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at 0.1 s per move (run_ladder.py). The error bars add up along the chain, so only big gaps are meaningful.
 
@@ -292,6 +292,14 @@ Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at
 | p4 vs p3 | 18 | 22 | 20 | -12 (+/- 70) |
 | p5 vs p4 | 22 | 17 | 21 | +6 (+/- 74) |
 | p6 vs p5 | 9 | 14 | 37 | -176 (+/- 83) |
+
+## Docker
+```
+docker build -t chess-ai-engine .
+docker run -i --rm chess-ai-engine
+docker run --rm --entrypoint pytest chess-ai-engine -m "not slow"
+```
+Runs the UCI engine on stdin/stdout, or the test suite inside the container.
 
 ## Tech Stack
 
