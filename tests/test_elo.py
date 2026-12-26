@@ -87,7 +87,9 @@ def test_sprt_error_rates_are_close_to_the_nominal_ones() -> None:
 
 
 def test_presets_all_build_an_engine() -> None:
-    for name in run_match.PRESETS:
+    for name, preset in run_match.PRESETS.items():
+        if preset["evaluator"] == "neural":
+            pytest.importorskip("numpy")  # the network needs numpy; CI may not install it
         engine = run_match.make_engine(name, max_depth=2)
         assert engine.search(__import__("chess").Board(), depth=2).best_move is not None
 
