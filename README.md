@@ -1,92 +1,139 @@
 # Advanced Chess AI Engine
 
-A research-grade chess engine built phase by phase: **adversarial search, search engineering, professional pruning, tuned evaluation, native performance, neural evaluation, self-play RL with MCTS.** Every claim is backed by benchmarks and statistically tested Elo.
+A chess engine in Python, built phase by phase and benchmarked at every step: alpha-beta search,
+search engineering, pruning, a Texel-tuned evaluation, evaluation speed-ups, and a numpy neural
+evaluator. Every claim below comes from a script in `experiments/` that you can re-run.
 
-> Minimax and Alpha-Beta are classical search, not machine learning. The neural evaluator (Phase 6) and the AlphaZero-style network (Phase 7) are what make this a hybrid AI engine.
+**Status: all phases complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups; Phase 6: neural value network). Phase 7 self-play demo, Phase 8 Elo tools, Phase 9 GUI and report.
 
-## Phases
+![Elo ladder](docs/images/elo_ladder.png)
 
-| Phase | Name | What you build |
-|-------|------|----------------|
-| 0 | Foundations | Repo, CI, perft tests, theory notes |
-| 1 | Core Engine | Minimax, Negamax, Alpha-Beta, material evaluation, CLI |
-| 2 | Search Engineering | Iterative deepening, move ordering, Zobrist hashing, transposition table, quiescence |
-| 3 | Professional Search | PVS, null-move, LMR, SEE, opening book, tablebases, UCI |
-| 4 | Strong Evaluation | Tapered eval, king safety, pawn structure, Texel tuning |
-| 5 | Performance | Profiling, native or Numba core, multi-threaded search |
-| 6 | Neural Evaluation | PyTorch value net, NNUE-style evaluation |
-| 7 | Self-Play RL and MCTS | Policy/value network, PUCT, self-play loop |
-| 8 | Testing and Elo | cutechess-cli, SPRT, Elo with confidence intervals |
-| 9 | Product and Research | GUI, dashboard, Lichess bot, technical report |
+> Strength was measured against earlier versions of this engine, not against outside engines.
+> Most of the gain comes from Phase 2 (move ordering, transposition table, quiescence). The
+> later phases improve speed and depth, but their Elo gains are within noise at 60 games per
+> pair. The neural evaluator (Phase 6) plays weaker than the tuned one, and the report explains why.
 
-Full checklists and exit criteria: [docs/ROADMAP.md](docs/ROADMAP.md). **Status: Phase 5 complete** (Phase 2: move ordering, iterative deepening, killers/history, Zobrist hashing, transposition table, quiescence, piece-square tables; Phase 3: PVS, null-move pruning, late move reductions, opening book, UCI; Phase 4: tapered evaluation, pawn structure, king safety, Texel tuning; Phase 5: profiling, evaluation speed-ups; Phase 6: neural value network). Phase 8 tools (Elo match runner, SPRT, Elo ladder) are in. Next: self-play demo and GUI.
+---
 
-## Quick Start
+## What is built
+
+| Phase | Name | What is in it |
+|-------|------|---------------|
+| 0 | Foundations | Repo, CI, perft tests, notes |
+| 1 | Core engine | Minimax, negamax, alpha-beta, material evaluation, terminal CLI |
+| 2 | Search engineering | Move ordering, iterative deepening, killers and history, Zobrist hashing, transposition table, quiescence, piece-square tables |
+| 3 | Pruning | PVS, null-move pruning, late move reductions, opening book, UCI interface |
+| 4 | Evaluation | Tapered evaluation with 21 features (pawn structure, king safety, mobility), Texel tuning |
+| 5 | Speed | Bitboard feature extraction, evaluation cache (1.68x faster, identical results) |
+| 6 | Neural evaluation | numpy value network (768-64-32-1) with hand-written backprop |
+| 7 | Self-play | Self-play game generator that writes PGN (small demo) |
+| 8 | Measurement | Elo with error bars, SPRT, Elo ladder, parallel match runner |
+| 9 | Product | pygame GUI, charts, technical report, Docker |
+
+**Not built:** Lazy SMP, Syzygy tablebases, SEE, aspiration windows, incremental NNUE, MCTS and
+reinforcement learning, a Lichess bot, a native (C++/Rust) core. Some files for these exist as
+empty placeholders. They are listed as future work in the report.
+
+Docs: [docs/](docs/) has the roadmap, architecture notes and the report in
+[docs/report/REPORT.md](docs/report/REPORT.md).
+
+## Quick start
 
 ```bash
 git clone https://github.com/sayan1929U/chess-ai-engine.git
 cd chess-ai-engine
 
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-pytest                             # run the tests
-python -m chess_ai.perft --depth 4 # validate move generation
+python -m chess_ai.interfaces.cli --depth 4      # play in the terminal
+python -m chess_ai.interfaces.uci                # UCI engine for any chess GUI
 ```
 
-Later phases add `python -m chess_ai.interfaces.cli` (play) and `python -m chess_ai.interfaces.uci` (chess GUIs).
+Graphical board (needs `pip install pygame`):
 
-## Project Structure
+```bash
+python -m chess_ai.interfaces.gui                          # you play White, 1 s per move
+python -m chess_ai.interfaces.gui --color black --movetime 3 --evaluator tuned
+```
+
+Click a piece, then a square. Keys: N new game, U undo, F flip board, C change colour, Esc quit.
+
+### Docker
+
+```bash
+docker build -t chess-ai-engine .
+docker run -i --rm chess-ai-engine                                   # UCI engine on stdin/stdout
+docker run --rm --entrypoint pytest chess-ai-engine -m "not slow"   # run the tests
+```
+
+## Usage
+
+```python
+import chess
+from chess_ai.engine import Engine
+from chess_ai.interfaces.uci import default_config
+
+engine = Engine(default_config())      # the strongest settings (tuned evaluator, all pruning)
+result = engine.search(chess.Board())
+print(result.best_move, result.score, result.depth, result.nodes, result.pv)
+```
+
+### Configuration (`SearchConfig`)
+
+Every optimisation has its own flag, so you can switch each one off and measure the difference.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `max_depth` | 4 | Maximum search depth |
+| `time_limit` | None | Seconds per move |
+| `evaluator` | `"material"` | `"material"`, `"pst"`, `"tapered"`, `"tuned"`, `"neural"` (needs numpy) |
+| `search` | `"negamax"` | `"minimax"` or `"negamax"` |
+| `use_tt`, `tt_size_mb` | False, 64 | Transposition table |
+| `use_ordering`, `use_heuristics` | False | Move ordering, killers and history |
+| `use_iterative_deepening` | False | Iterative deepening with a time limit |
+| `use_quiescence` | False | Quiescence search |
+| `use_pvs`, `use_null_move`, `use_lmr` | False | Phase 3 pruning |
+| `use_book` | False | Opening book |
+| `use_eval_cache` | False | Evaluation cache |
+
+## Experiments
+
+```bash
+python experiments/benchmarks/run_phase5.py          # one report per phase (run_phase2 ... run_phase6)
+python experiments/benchmarks/run_ladder.py          # Elo ladder, every version against the previous
+python experiments/benchmarks/run_sprt.py --help     # SPRT between two versions
+python experiments/benchmarks/plot_results.py        # charts in docs/images/
+python experiments/selfplay.py --help                # self-play games as PGN
+python experiments/benchmarks/run_all.py --quick     # the whole release check
+pytest -m "not slow"                                 # tests
+```
+
+## Project structure
 
 ```
 chess-ai-engine/
-├── README.md, LICENSE, pyproject.toml, requirements.txt, .pre-commit-config.yaml
-├── .github/workflows/ci.yml      # lint, type check, tests
-│
-├── docs/
-│   ├── PRD.md  ARCHITECTURE.md  ROADMAP.md  RESEARCH.md  BENCHMARKING.md  TESTING.md
-│   ├── notes/                    # phase0.md ... phase9.md: learn / build / exit / your notes
-│   ├── report/                   # final technical report
-│   └── images/                   # charts, diagrams, demo GIF
-│
 ├── src/chess_ai/
-│   ├── perft.py                  # P0  move-generation check (done)
-│   ├── types.py                  # P1  SearchConfig, SearchResult, score constants (done)
-│   ├── engine.py                 # P1  Engine facade
-│   ├── search/                   # minimax, negamax, iterative, ordering, quiescence,
-│   │                             #   zobrist, table, pvs, see, smp
-│   ├── evaluation/               # base, material, pst, features, tapered, pawn_hash,
-│   │                             #   neural, nnue
-│   ├── book/                     # opening_book, syzygy
-│   ├── learning/                 # encoding, dataset, model, train, policy_value, mcts, selfplay
-│   ├── interfaces/               # cli, uci, gui, lichess
-│   └── native/                   # P5  Numba or C++/Rust hot paths
-│
-├── experiments/                  # everything that produces numbers
-│   ├── benchmarks/               # positions.json, openings.pgn, suites/,
-│   │                             #   run_depth / run_match / run_sprt / run_all
-│   ├── tuning/                   # texel.py
-│   └── results/                  # CSV, JSON, charts (gitignored)
-│
-├── tests/                        # one test file per module; unimplemented phases are skipped
-├── data/                         # training data (gitignored)
-└── models/                       # trained weights (gitignored)
+│   ├── engine.py            # Engine API: config in, SearchResult out
+│   ├── types.py             # SearchConfig, SearchResult
+│   ├── search/              # minimax, negamax, iterative deepening, ordering, quiescence,
+│   │                        # PVS / null-move / LMR (advanced.py), Zobrist, transposition table
+│   ├── evaluation/          # material, PST, tapered, tuned weights, cache, neural
+│   ├── book/                # opening book (Polyglot)
+│   └── interfaces/          # cli, uci, game logic, pygame gui
+├── experiments/
+│   ├── benchmarks/          # phase reports, Elo / SPRT / ladder, charts
+│   ├── tuning/              # Texel data generation and tuning
+│   ├── training/            # neural network training
+│   └── selfplay.py          # self-play PGN demo
+├── models/                  # trained value network
+├── data/                    # tuning positions
+├── tests/                   # pytest suites
+├── docs/                    # notes, report, images
+├── Dockerfile
+└── pyproject.toml
 ```
-
-Rule of thumb: **`src/` is the engine, `experiments/` is the evidence, `docs/` is the explanation.**
-
-## Documentation
-
-| File | Contents |
-|------|----------|
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phase 0 to 9 plan |
-| [docs/notes/](docs/notes/) | Per-phase learning guide, checklist and your notes (phase0 to phase9) |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow, interfaces |
-| [docs/PRD.md](docs/PRD.md) | Requirements and success metrics |
-| [docs/RESEARCH.md](docs/RESEARCH.md) | Theory, experiments, report outline |
-| [docs/BENCHMARKING.md](docs/BENCHMARKING.md) | Metrics, SPRT, Elo |
-| [docs/TESTING.md](docs/TESTING.md) | Test strategy |
 
 ## Results
 
@@ -270,18 +317,47 @@ tuned evaluator stays the default; the neural one is available as `evaluator="ne
 The honest result of this phase is the pipeline (encoding, training, evaluation, integration)
 and the measurement, not a stronger engine.
 
+### Play it, plug it into a GUI, watch it play itself
+
+```
+pip install pygame
+python -m chess_ai.interfaces.gui                    # play against the engine (you are White)
+python -m chess_ai.interfaces.gui --color black --movetime 3
+python -m chess_ai.interfaces.uci                    # UCI engine for Arena / Cute Chess
+python experiments/selfplay.py --games 6             # engine plays itself, games saved as PGN
+```
+
+The GUI shows an evaluation bar, the engine's depth, node count and expected line, and the move
+list. Click a piece, then a highlighted square. Keys: N new game, U take back, F flip, C change
+colour.
+
+### What worked, what did not, what is next
+
+Phase 2 (ordering, iterative deepening, transposition table, quiescence, piece-square tables)
+is where the strength is: it beat the Phase 1 engine 57 games to 0. Phases 3 to 5 cut nodes and
+raise search depth, but at 60 games per pair the Elo ladder cannot tell them apart; the neural
+evaluator of Phase 6 is measurably weaker (-176 Elo, +/- 83). Strength was measured only against
+earlier versions of this engine. The full write-up, including limitations and future work (a
+compiled core, an MCTS self-play loop, more training data, tablebases), is in
+[docs/report/REPORT.md](docs/report/REPORT.md). Charts:
+`python experiments/benchmarks/plot_results.py` writes `docs/images/elo_ladder.png` and
+`docs/images/eval_quality.png`.
+
+![Evaluator quality](docs/images/eval_quality.png)
+![Elo ladder](docs/images/elo_ladder.png)
+
 ### Speed and depth per phase (measured by experiments/benchmarks/run_summary.py)
 
 Mean depth reached in 5 s per move over the benchmark positions (range in brackets), and nodes per second.
 
 | Version | Depth @ 5s | Nodes/sec | Elo (+/- error) | Notes |
 |---------|-----------|-----------|---------------|-------|
-| Phase 1 | 4.8 (4-6) | 20,642 | +0 (+/- 0) | Alpha-Beta, material eval |
-| Phase 2 | 5.5 (4-7) | 8,857 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
-| Phase 3 | 7.2 (4-11) | 11,018 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
-| Phase 4 | 7.0 (4-10) | 8,679 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
-| Phase 5 | 7.8 (5-11) | 13,740 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
-| Phase 6 | 7.2 (5-10) | 11,221 | +484 (+/- 247) | Phase 5 search with the neural value network |
+| Phase 1 | 4.8 (4-6) | 20,657 | +0 (+/- 0) | Alpha-Beta, material eval |
+| Phase 2 | 5.5 (4-7) | 8,883 | +636 (+/- 196) | ordering, iterative deepening, killers/history, TT, quiescence, PST |
+| Phase 3 | 7.5 (5-11) | 12,956 | +665 (+/- 209) | Phase 2 + PVS, null-move pruning, LMR |
+| Phase 4 | 6.8 (4-10) | 7,774 | +654 (+/- 220) | Phase 3 + tapered, tuned evaluation |
+| Phase 5 | 7.5 (5-10) | 12,180 | +660 (+/- 233) | Phase 4 + faster evaluation, evaluation cache |
+| Phase 6 | 7.2 (5-10) | 11,234 | +484 (+/- 247) | Phase 5 search with the neural value network |
 
 Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at 0.1 s per move (run_ladder.py). The error bars add up along the chain, so only big gaps are meaningful.
 
@@ -293,23 +369,15 @@ Elo is relative to Phase 1 (= 0), chained from 60 games per neighbouring pair at
 | p5 vs p4 | 22 | 17 | 21 | +6 (+/- 74) |
 | p6 vs p5 | 9 | 14 | 37 | -176 (+/- 83) |
 
-## Docker
-```
-docker build -t chess-ai-engine .
-docker run -i --rm chess-ai-engine
-docker run --rm --entrypoint pytest chess-ai-engine -m "not slow"
-```
-Runs the UCI engine on stdin/stdout, or the test suite inside the container.
-
 ## Tech Stack
 
-Python, python-chess, NumPy, PyTorch, Pygame, Matplotlib, pytest, ruff, mypy, cutechess-cli, GitHub Actions. Native core (C++/Rust or Numba) in Phase 5.
-
-`python-chess` handles rules and legality. Search, hashing, evaluation and learning are written from scratch.
+Python 3.10+, python-chess (rules and move generation), numpy (neural evaluator), pygame (GUI),
+matplotlib (charts), pytest, ruff, mypy, GitHub Actions, Docker. Search, hashing, evaluation,
+tuning, the neural network and the Elo tools are implemented in this repo.
 
 ## Author
 
-**Sayan Dey** — [GitHub](https://github.com/sayan1929U) · [LinkedIn](https://linkedin.com/in/sayandey1111)
+**Sayan Dey** - [GitHub](https://github.com/sayan1929U) | [LinkedIn](https://linkedin.com/in/sayandey1111)
 
 ## License
 
